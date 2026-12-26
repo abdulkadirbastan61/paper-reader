@@ -79,7 +79,7 @@ async function readPdf(file, say) {
 }
 const marksOf = m => m.marks || [];
 const hash = s => { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = a * 33 ^ c; b = b * 31 ^ c; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
-const PV = 4; // ayrıştırıcı sürümü: eski sürümle eklenen dosya yeniden eklenirse güncellenir
+const PV = 5; // ayrıştırıcı sürümü: eski sürümle eklenen dosya yeniden eklenirse güncellenir
 async function register(d, extra = {}, old) {
   const id = 'p' + hash(d.sents.map(s => s.t).join('').slice(0, 60000)); if (P.has(id) && old?.id !== id) return { id, dup: true };
   const words = d.sents.reduce((n, s) => n + s.t.split(' ').length, 0);
@@ -107,7 +107,7 @@ async function mend() {
     const b = await idb('readonly', s => s.get(m.id)); if (!b) continue; // PDF başka cihazda: dosya yeniden eklenince düzelir
     try {
       const r = await readPdf(new Blob([b]), () => {}); if (!P.has(m.id)) continue;
-      if (!r.doc.sents.length || !r.doc.cover && r.doc.title === m.title && r.doc.abstract === m.abstract) { m.v = PV; saveMeta(m); continue; }
+      if (!r.doc.sents.length || !r.doc.cover && r.doc.title === m.title && r.doc.abstract === m.abstract && String(r.doc.keywords) === String(m.keywords)) { m.v = PV; saveMeta(m); continue; }
       flush(); const mine = cur?.id === m.id, o = await register(r.doc, { src: m.src, pages: r.pages }, m); if (o.dup) { m.v = PV; saveMeta(m); continue; }
       await keepPdf(o.id, r.keep); n++; if (mine && !document.querySelector('dialog[open]')) await openPaper(o.id, true); drawLib(); $('tSay').textContent = `${n} ${n === 1 ? 'paper' : 'papers'} read again`;
     } catch { /* okunamadı: eski hali kalır */ }
