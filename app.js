@@ -79,12 +79,12 @@ async function readPdf(file, say) {
 }
 const marksOf = m => m.marks || [];
 const hash = s => { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = a * 33 ^ c; b = b * 31 ^ c; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
-const PV = 2; // ayrıştırıcı sürümü: eski sürümle eklenen dosya yeniden eklenirse güncellenir
+const PV = 3; // ayrıştırıcı sürümü: eski sürümle eklenen dosya yeniden eklenirse güncellenir
 async function register(d, extra = {}, old) {
   const id = 'p' + hash(d.sents.map(s => s.t).join('').slice(0, 60000)); if (P.has(id) && old?.id !== id) return { id, dup: true };
   const words = d.sents.reduce((n, s) => n + s.t.split(' ').length, 0);
   const m = { id, title: d.title, abstract: d.abstract, keywords: d.keywords, guessed: d.guessed, lang: d.lang, top: C.autoKeywords(d, 20), words, st: 'new', at: Date.now(), done: [], note: '', v: PV, ...extra };
-  if (old) { for (const k of ['st', 'note', 'cat', 'cats', 'marks', 'at']) if (old[k] != null) m[k] = old[k]; }
+  if (old) { for (const k of ['st', 'note', 'cat', 'cats', 'marks', 'at']) if (old[k] != null) m[k] = old[k]; if (old.ed) { m.ed = 1; m.title = old.title; m.abstract = old.abstract; m.keywords = old.keywords; m.guessed = false; } }
   const T = { blocks: d.blocks, sents: d.sents }, js = JSON.stringify(T), z = await pack(js), body = z || js, step = z ? 180000 : 60000;
   m.parts = Math.ceil(body.length / step); m.kb = Math.round(body.length / 1024) + 4;
   gone.delete(id); fresh.add(id); P.set(id, m); remember(id, T); ver++;
@@ -95,6 +95,24 @@ async function register(d, extra = {}, old) {
   else if (old && old.id !== id) await erase(old);
   fresh.delete(id); if (!done) throw Object.assign(new Error(failed || 'could not be saved'), { full: /full/.test(failed) });
   return { id };
+}
+// kapak sayfası yüzünden yanlış okunmuş makaleleri, PDF'i bu cihazdaysa arkada yeniden oku
+let mending = false;
+async function mend() {
+  if (mending || !base) return; mending = true; let n = 0;
+  const odd = m => (m.v || 1) < PV && !m.ed && m.src && m.pages && (m.guessed || !m.abstract || m.words < 120 * m.pages || /jstor|author profiles|not-for-profit|collaborating with|terms (?:&|and) conditions/i.test(m.title + ' ' + m.abstract));
+  for (const m of [...P.values()].filter(odd)) {
+    while (work || bkBusy) await wait(3000); if (!P.has(m.id)) continue;
+    const b = await idb('readonly', s => s.get(m.id)); if (!b) continue; // PDF başka cihazda: dosya yeniden eklenince düzelir
+    try {
+      const r = await readPdf(new Blob([b]), () => {}); if (!P.has(m.id)) continue;
+      if (!r.doc.cover || !r.doc.sents.length) { m.v = PV; saveMeta(m); continue; }
+      flush(); const mine = cur?.id === m.id, o = await register(r.doc, { src: m.src, pages: r.pages }, m); if (o.dup) { m.v = PV; saveMeta(m); continue; }
+      await keepPdf(o.id, r.keep); n++; if (mine && !document.querySelector('dialog[open]')) await openPaper(o.id, true); drawLib(); $('tSay').textContent = `${n} ${n === 1 ? 'paper' : 'papers'} with a cover page read again`;
+    } catch { /* okunamadı: eski hali kalır */ }
+    await wait(200);
+  }
+  mending = false;
 }
 // yükleme kuyruğu: sırayla işler, okuma sürerken arkada devam eder
 function addFiles(files) {
@@ -555,7 +573,7 @@ ${[...P.values()].slice(0, 800).map(m => `- ${m.title} | ${(m.keywords.length ? 
 
 // ---------- künye düzeltme ve silme
 function editMeta() { if (cur.demo) return; $('eTitle').value = cur.title; $('eAbs').value = cur.abstract; $('eKw').value = cur.keywords.join(', '); $('dEdit').showModal(); }
-$('eSave').onclick = () => { const a = $('eAbs').value.replace(/\s+/g, ' ').trim(); if (a !== cur.abstract) { cur.abstract = a; cur.guessed = false; cur.done = []; delete cur.ai; } cur.title = $('eTitle').value.trim() || cur.title; cur.keywords = split($('eKw').value); ver++; saveMeta(cur); Object.assign(doc, { title: cur.title, abstract: cur.abstract, keywords: cur.keywords, guessed: cur.guessed }); $('dEdit').close(); ui.kw = ''; delete doc.abbr; relink(); ui.i = first(); drawLib(); drawAll(); };
+$('eSave').onclick = () => { const a = $('eAbs').value.replace(/\s+/g, ' ').trim(); if (a !== cur.abstract) { cur.abstract = a; cur.guessed = false; cur.done = []; delete cur.ai; } cur.title = $('eTitle').value.trim() || cur.title; cur.keywords = split($('eKw').value); cur.ed = 1; ver++; saveMeta(cur); Object.assign(doc, { title: cur.title, abstract: cur.abstract, keywords: cur.keywords, guessed: cur.guessed }); $('dEdit').close(); ui.kw = ''; delete doc.abbr; relink(); ui.i = first(); drawLib(); drawAll(); };
 async function remove(m) { ui.tab = 'abs'; const p = erase(m); drawLib(); openPaper(P.keys().next().value || 'demo'); await p; }
 async function erase(m) {
   gone.add(m.id); ver++; P.delete(m.id); texts.delete(m.id); pdfs.delete(m.id); idb('readwrite', s => s.delete(m.id));
@@ -691,6 +709,7 @@ async function boot(want) {
     if (dbState !== 'ok' && !(s.metadata.fromCache && s.empty)) {
       dbState = 'ok'; clearTimeout(slow); status(''); base = root; for (const [p, q] of [...pend]) if (q.body) write(p, q.body);
       if (!cur || cur.demo) openPaper(P.has(want) ? want : [...P.values()].sort((a, b) => b.at - a.at)[0]?.id || 'demo');
+      setTimeout(mend, 2500);
     }
     if (!work) drawLib();
   }, () => none('Library connection lost, reload the page'));

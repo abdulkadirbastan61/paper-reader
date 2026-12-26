@@ -144,15 +144,38 @@ function respace(t, v) {
 }
 const FRONT = /^(contents lists available|journal homepage|https?:\/\/(dx\.)?doi|received:? .{4,}|revised:? \d|accepted:? \d|available online|e-?mail address|\*? ?corresponding author|©|\d{4}-\d{3}[\dx]\/|downloaded from|full terms|to cite this article|to link to this article|view (supplementary|related|crossmark)|submit your article)/i;
 
+// Arşivlerin öne eklediği kapak sayfaları (JSTOR, ResearchGate, HAL, Taylor & Francis, üniversite arşivleri)
+const COVER = /jstor is a not-for-profit|\bstable url:|author profiles for this publication|\bhal is a multi-?\s?disciplinary|full terms (?:&|and) conditions of (?:access|use)|please scroll down for article|this article was downloaded by|citation for published version|\btake.?down policy|^see profile$/i;
+const STAMP = /^this content downloaded (?:from|on)\b|all use subject to .*(?:jstor|terms)|^(?:\d{1,3}\.){3}\d{1,3} on (?:mon|tue|wed|thu|fri|sat|sun)\b|^https?:\/\/(?:about|www)\.jstor\.org\/\S+$|^electronic copy available at:?/i;
+const bag = t => new Set((t.toLowerCase().match(/[\p{L}\d]{3,}/gu) || [])), share = (a, b) => { let n = 0; for (const x of a) if (b.has(x)) n++; return a.size ? n / a.size : 0; };
+function skipCovers(lines, size) {
+  let fp = lines[0]?.p ?? 0, title = '', sure = false; const last = lines[lines.length - 1]?.p ?? 0;
+  for (let k = 0; k < 3 && fp < last; k++) {
+    const pg = lines.filter(l => l.p === fp), nx = lines.filter(l => l.p === fp + 1), ab = L => L.findIndex(l => RX.abs.test(l.t)), here = ab(pg), next = ab(nx);
+    if (!nx.length || here >= 0 && next < 0 && pg.slice(here).reduce((n, l) => n + l.t.length, 0) > 500 && !pg.some(l => /stable url:/i.test(l.t))) break;
+    const sign = pg.some(l => COVER.test(l.t)), chars = pg.reduce((n, l) => n + l.t.length, 0);
+    // imzasız kapak: az yazı var, özet ve onun üstündeki iri başlık sonraki sayfada
+    if (!sign && !(k === 0 && here < 0 && chars < 1500 && next > 0 && next < 45 && nx.slice(0, next).some(l => l.h > size * 1.15 && l.t.split(' ').length > 2))) break;
+    const au = pg.findIndex(l => /^(?:author\(s\)|reviewed work\(s\)|source):/i.test(l.t));
+    if (au > 0 && pg.some(l => /stable url:|jstor/i.test(l.t))) { let a = au - 1; while (a > 0 && Math.abs(pg[a - 1].h - pg[au - 1].h) < pg[au - 1].h * .06 && pg[a].y - pg[a - 1].y < pg[a].h * 2.2) a--; title = pg.slice(a, au).map(l => l.t).join(' '); sure = true; }
+    else if (!title) { const c = pg.filter(l => !COVER.test(l.t) && !FRONT.test(l.t) && l.t.split(' ').length > 1), mx = Math.max(0, ...c.map(l => l.h)), i = pg.findIndex(l => l.h === mx && c.includes(l)); let j = i; while (pg[j + 1] && Math.abs(pg[j + 1].h - mx) < mx * .03 && j - i < 5) j++; if (i >= 0 && mx > size * 1.15) title = pg.slice(i, j + 1).map(l => l.t).join(' '); }
+    fp++;
+  }
+  return { fp, title: title.replace(/(\p{L})- (\p{Ll})/gu, '$1$2').trim(), sure };
+}
 function parse(lines, isPdf) {
   lines.forEach(l => l.t = unspace(l.t.normalize('NFC').replace(/ﬁ/g, 'fi').replace(/ﬂ/g, 'fl').replace(/\u00ad/g, '').replace(/\b(?:([B-HJ-Z]|I(?= NTRO| MPLE| NTER)) (\p{Lu}{3,})|(A) (BSTRACT|CKNOWLEDG\w+|NALYSIS|PPROACH|LGORITHMS?|RCHITECTURE|PPENDIX))(?!\p{L})/gu, '$1$2$3$4')));
   hyph = new Set(); lines.forEach(l => { for (const m of l.t.matchAll(/(?<!\p{L})(\p{L}+)(?=(-\p{L}{3,}))/gu)) hyph.add((m[1] + m[2]).toLowerCase()); });
   lines.forEach(l => l.t = l.t.replace(/^(\d+(?:\.\d+)*)\s*\|\s*(?=\p{L})/u, '$1 '));
+  let fp = 0, cover = null;
   if (isPdf) {
+    lines = lines.filter(l => !STAMP.test(l.t));
+    const hs = {}; lines.forEach(l => { const k = Math.round(l.h * 2) / 2; hs[k] = (hs[k] || 0) + l.t.length; });
+    cover = skipCovers(lines, +Object.entries(hs).sort((a, b) => b[1] - a[1])[0]?.[0] || 10); const p0 = lines[0]?.p ?? 0; fp = cover.fp; if (fp > p0) lines = lines.filter(l => l.p >= fp); else cover = null;
     const v = vocabOf(lines); lines.forEach(l => { l.t = respace(fixLigatures(l.t, v), v); });
     // dergi bandı: "journal homepage" ya da "Contents lists" satırına komşu iri yazı
-    const mast = lines.filter(l => l.p === 0 && /journal homepage|contents lists available/i.test(l.t));
-    lines = lines.filter(l => !(l.p === 0 && (FRONT.test(l.t) || /^\S*available ?online\S*$/i.test(l.t) || /^(?=.*\p{L}{12})\S{24,}$/u.test(l.t) && !/-$/.test(l.t) || mast.some(m => m !== l && Math.abs(m.y - l.y) < 48 && l.h > m.h * 1.3 && l.y < l.ph * .3 && l.y < Math.max(...mast.map(x => x.y)) + 4))));
+    const mast = lines.filter(l => l.p === fp && /journal homepage|contents lists available/i.test(l.t));
+    lines = lines.filter(l => !(l.p === fp && (FRONT.test(l.t) || /^\S*available ?online\S*$/i.test(l.t) || /^(?=.*\p{L}{12})\S{24,}$/u.test(l.t) && !/-$/.test(l.t) || mast.some(m => m !== l && Math.abs(m.y - l.y) < 48 && l.h > m.h * 1.3 && l.y < l.ph * .3 && l.y < Math.max(...mast.map(x => x.y)) + 4))));
   }
   const mode = k => { const c = {}; lines.forEach(l => { const v = k(l); c[v] = (c[v] || 0) + l.t.length; }); return Object.entries(c).sort((a, b) => b[1] - a[1])[0]?.[0]; };
   const size = +mode(l => Math.round(l.h * 2) / 2) || 10, font = mode(l => l.font);
@@ -180,7 +203,7 @@ function parse(lines, isPdf) {
 
   // başlık: ilk sayfanın üst yarısındaki en büyük punto
   let title = '', titleEnd = -1;
-  const first = lines.filter(l => l.p === 0 && (!isPdf || l.y < l.ph * .6)).slice(0, 60);
+  const first = lines.filter(l => l.p === fp && (!isPdf || l.y < l.ph * .6)).slice(0, 60);
   if (isPdf && first.length) {
     // dergi adı bandı başlıktan büyük olabilir: kısa ise bir sonraki puntoya bak
     const ok = l => l.t.length > 5 && !/^(arxiv|contents lists|journal of|proceedings of)|\bjournal$|instruction file/i.test(l.t), cand = first.filter(ok);
@@ -191,6 +214,12 @@ function parse(lines, isPdf) {
     while (lines[j + 1] && Math.abs(lines[j + 1].h - mx) <= mx * .03 && j - i < 5) j++;
     if (i >= 0) { title = lines.slice(i, j + 1).map(l => l.t).join(' ').replace(/(\p{L})- (\p{Ll})/gu, '$1$2'); titleEnd = j; }
   } else if (lines[0] && !RX.abs.test(lines[0].t)) { title = lines[0].t; titleEnd = 0; }
+
+  if (cover?.title.length > 5) { // kapaktaki başlık, ilk sayfada yeri bulunursa ya da JSTOR künyesinden geliyorsa güvenilirdir
+    const c = bag(cover.title), at = lines.slice(0, 60).map((l, i) => { const b = bag(l.t); return l.p === fp && b.size && share(b, c) >= .6 && (b.size > 1 || c.size < 4) ? i : -1; }).filter(i => i >= 0);
+    let e = at[0] ?? -1; for (const i of at.slice(1)) if (i - e <= 2) e = i; const found = at.length && share(c, bag(lines.slice(at[0], e + 1).map(l => l.t).join(' '))) >= .5;
+    if (found) titleEnd = e; if (cover.sure || found && share(bag(title), c) < .6) { title = cover.title; if (!found) titleEnd = Math.max(-1, Math.min(titleEnd, 12)); }
+  }
 
   // özet(ler) ve anahtar kelimeler
   const used = new Set(), absts = []; let kws = [], lastFront = titleEnd;
@@ -231,6 +260,9 @@ function parse(lines, isPdf) {
     let end = lines.findIndex((l, i) => i > titleEnd && (RX.kw.test(l.t) || l.head && RX.known.test(l.t))); if (end < 0 || end > 120) end = 0;
     let best = [], run = [];
     for (let i = titleEnd + 1; i < end; i++) { run = run.length && Math.abs(lines[i].h - lines[run[run.length - 1]].h) < .3 && !lines[i].head ? [...run, i] : [i]; if (run.length > best.length) best = run; }
+    if (!end) { // giriş başlığı yok: ilk sayfada gövdeden küçük puntolu, gövdeden önce gelen blok
+      best = []; run = []; for (let i = titleEnd + 1; i < lines.length && lines[i].p === fp && i < titleEnd + 60; i++) { const l = lines[i]; if (l.h < size * .95 && l.y < l.ph * .75 && !l.head) run.push(i); else { if (run.length > 3) break; run = []; } } if (run.length > 3 && lines[run[run.length - 1] + 1]) best = run;
+    }
     const text = join(best.map(k => lines[k])).text;
     if (text.length > 350 && text.length < 4000 && !/\.{6}/.test(text)) { guessed = true; absts.push({ text, lang: detectLang(text) }); best.forEach(k => used.add(k)); lastFront = Math.max(lastFront, best[best.length - 1]); }
   }
@@ -289,7 +321,7 @@ function parse(lines, isPdf) {
     const c = blocks.find(b => b.k === 'p' && sents.slice(b.a, b.z).map(s => s.t).join(' ').length > 350);
     if (c) { abstract = sents.slice(c.a, c.z).map(s => s.t).join(' '); guessed = true; }
   }
-  return { title: title.slice(0, 300) || 'Untitled paper', abstract, keywords, guessed, lang, blocks, sents };
+  return { title: title.slice(0, 300) || 'Untitled paper', abstract, keywords, guessed, lang, blocks, sents, cover: !!cover };
 }
 let hyph = new Set(); // belgede satır içinde tireli geçen bileşikler: task-technology
 function join(ls) {
