@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icons/icon-180.png"><link rel="icon" href="icons/icon-192.png">
+<meta name="theme-color" content="#143c44"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Papers"><meta name="description" content="Read papers through their abstract, keywords and your own highlights. Works offline.">
+<title>Paper reader</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header id="top">
+  <button id="libBtn" aria-expanded="false" aria-controls="lib">Library</button>
+  <strong>Paper reader</strong>
+  <span id="save" role="status"></span>
+  <label class="vh" for="pal">Colours</label><select id="pal"><option value="sea">Sea colours</option><option value="indigo">Indigo colours</option><option value="plum">Plum colours</option><option value="graphite">Graphite colours</option></select>
+</header>
+<div id="app">
+  <aside id="lib" aria-label="Library">
+    <div class="seg wide"><button id="v-read" aria-pressed="true">Papers</button><button id="v-mine" aria-pressed="false">My library</button></div>
+    <div class="row"><button id="add" class="pri">Add paper</button><button id="cats">Topics</button></div>
+    <label class="vh" for="q">Search library</label><input id="q" type="search" placeholder="Search title, keyword, note">
+    <label class="vh" for="sort">Sort</label>
+    <select id="sort"><option value="fit">By my interests</option><option value="new">Newest first</option><option value="title">By title</option><option value="st">Unread first</option></select>
+    <label class="vh" for="flt">Filter by status</label>
+    <select id="flt"><option value="">All papers</option><option value="new">To read</option><option value="now">Reading</option><option value="done">Read</option></select>
+    <div id="count"></div>
+    <div class="row"><button id="selBtn">Select several</button><button id="bkBtn">Backup</button></div><div id="selBar"></div>
+    <div id="tSay" role="status"></div>
+    <div id="jobs" role="status"></div>
+    <div id="list"></div>
+  </aside>
+  <div id="gl" class="grip" role="separator" aria-orientation="vertical" aria-label="Library width" tabindex="0" title="Drag to resize, tap to hide or show"><i></i></div>
+  <main id="work">
+    <section id="abs" aria-label="Abstract panel">
+      <h1 id="title"></h1><p id="tag"></p><div id="topics"></div>
+      <div class="row dl" id="out"><button id="word">Download as Word</button><span id="wSay" class="hint" role="status"></span></div>
+      <div class="tabs" role="tablist" id="tabs">
+        <button role="tab" id="t-abs" data-t="abs">Abstract</button><button role="tab" id="t-kw" data-t="kw">Keywords</button><button role="tab" id="t-note" data-t="note">Notes</button>
+      </div>
+      <div id="pane"></div>
+    </section>
+    <div id="ga" class="grip" role="separator" aria-orientation="vertical" aria-label="Abstract panel size" tabindex="0" title="Drag to resize, tap to hide or show"><i></i></div>
+    <section id="read" aria-label="Paper text">
+      <div id="bar">
+        <div class="seg"><button id="m-mine">My parts</button><button id="m-link">Related parts</button><button id="m-all">Full text</button></div>
+        <label class="vh" for="amt">How many parts</label><select id="amt"><option value="15">Top 15</option><option value="30">Top 30</option><option value="60">Top 60</option></select>
+        <span id="time"></span>
+        <span class="sp"></span>
+        <button id="prev" title="Previous part (p)">Prev</button><button id="next" title="Next part (n)">Next</button>
+        <button id="pdf">PDF</button>
+        <button id="small" aria-label="Smaller text">A−</button><button id="big" aria-label="Larger text">A+</button>
+      </div>
+      <div id="scroll" tabindex="0"><article id="text"></article></div>
+      <div id="map" title="Where the related parts are"></div>
+    </section>
+    <svg id="wire" aria-hidden="true"></svg>
+  </main>
+  <section id="shelf" aria-label="My library" hidden>
+    <h1>My library</h1><p id="sCount"></p>
+    <div class="row" id="sBar"><label class="vh" for="sq">Search my library</label><input id="sq" type="search" placeholder="Search my parts and notes"><label class="vh" for="sTopic">Topic</label><select id="sTopic"></select><label class="vh" for="sLab">Kind of part</label><select id="sLab"></select><button id="sWord" class="dl">Download list as Word</button><button id="sCopy">Copy as text</button><span id="sSay" role="status"></span></div>
+    <div id="sLike"></div><div id="sList"></div>
+  </section>
+</div>
+<div id="pop" hidden></div>
+<dialog id="dAdd" aria-labelledby="hAdd"><form method="dialog"><h2 id="hAdd">Add paper</h2>
+  <label id="drop" for="file"><b>Choose PDF files or drop them here</b><span>You can add several at once. Scanned (image) PDFs have no readable text.</span><input id="file" type="file" multiple accept=".pdf,.txt,.md,application/pdf,text/plain"></label>
+  <label for="dir">Or choose a whole folder</label><input id="dir" type="file" webkitdirectory multiple>
+  <p class="hint">Hundreds of papers can be added in one go. Files already in your library are skipped.</p>
+  <label for="paste">Or paste the paper's text</label>
+  <textarea id="paste" rows="7" placeholder="Put the title on the first line. Keep Abstract, Keywords and section headings on their own lines."></textarea>
+  <p class="err" id="addErr"></p>
+  <div class="row end"><button value="x">Close</button><button type="button" class="pri" id="addText">Add text</button></div></form></dialog>
+<dialog id="dCat" aria-labelledby="hCat"><form method="dialog"><h2 id="hCat">Topics and my interests</h2>
+  <label for="ints">My interest terms</label><input id="ints" placeholder="e.g. reading comprehension, attention, experiment">
+  <p class="hint">Separate with commas. The library puts the closest papers first.</p>
+  <h3>Topics</h3><p class="hint">You choose the topics of a paper yourself, and a paper can have several. Terms are optional: a paper you have not sorted yet is suggested for the topic whose terms fit it best. With no topics, papers are grouped by shared keywords.</p>
+  <div id="catRows"></div>
+  <div class="row"><button type="button" id="catAdd">Add topic</button><button type="button" id="catAI" hidden>Suggest with Claude</button></div>
+  <p class="err" id="catErr" role="status"></p>
+  <div class="row end"><button value="x">Cancel</button><button type="button" class="pri" id="catSave">Save</button></div></form></dialog>
+<dialog id="dBk" aria-labelledby="hBk"><form method="dialog"><h2 id="hBk">Backup</h2>
+  <p>A backup is one file with your papers, abstracts, keywords, parts, notes and topics. Use it to keep your library safe or to move it to another device.</p>
+  <label class="chk"><input type="checkbox" id="bkPdf"> Include original PDFs (a much larger file)</label>
+  <div class="row dl"><button type="button" class="pri" id="bkMake">Make backup</button><button type="button" class="pri" id="bkSave" hidden>Save backup file</button></div>
+  <label for="bkFile">Restore from a backup file</label><input id="bkFile" type="file">
+  <p class="hint">Restoring adds to this library. Nothing already here is deleted.</p>
+  <p id="bkSay" role="status"></p>
+  <div class="row end"><button value="x">Close</button></div></form></dialog>
+<dialog id="dEdit" aria-labelledby="hEdit"><form method="dialog"><h2 id="hEdit">Edit details</h2>
+  <label for="eTitle">Title</label><input id="eTitle"><label for="eAbs">Abstract</label><textarea id="eAbs" rows="9"></textarea>
+  <label for="eKw">Keywords (comma separated)</label><input id="eKw">
+  <p class="hint">Related parts are found again if the abstract or keywords change.</p>
+  <div class="row end"><button value="x">Cancel</button><button type="button" class="pri" id="eSave">Save</button></div></form></dialog>
+<dialog id="dPdf" aria-labelledby="hPdf"><div class="row"><h2 id="hPdf">PDF</h2><span class="sp"></span><button id="pgPrev">Previous page</button><button id="pgNext">Next page</button><button id="pgX">Close</button></div>
+  <p class="err" id="pdfErr"></p><div id="sheet"><canvas id="cv"></canvas><div id="marks"></div></div></dialog>
+<script src="standalone.js"></script><script src="core.js"></script><script src="ornek.js"></script><script src="word.js"></script><script src="app.js"></script>
+</body></html>
