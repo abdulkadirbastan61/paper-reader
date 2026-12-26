@@ -79,7 +79,7 @@ async function readPdf(file, say) {
 }
 const marksOf = m => m.marks || [];
 const hash = s => { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = a * 33 ^ c; b = b * 31 ^ c; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
-const PV = 3; // ayrıştırıcı sürümü: eski sürümle eklenen dosya yeniden eklenirse güncellenir
+const PV = 4; // ayrıştırıcı sürümü: eski sürümle eklenen dosya yeniden eklenirse güncellenir
 async function register(d, extra = {}, old) {
   const id = 'p' + hash(d.sents.map(s => s.t).join('').slice(0, 60000)); if (P.has(id) && old?.id !== id) return { id, dup: true };
   const words = d.sents.reduce((n, s) => n + s.t.split(' ').length, 0);
@@ -101,14 +101,15 @@ let mending = false;
 async function mend() {
   if (mending || !base) return; mending = true; let n = 0;
   const odd = m => (m.v || 1) < PV && !m.ed && m.src && m.pages && (m.guessed || !m.abstract || m.words < 120 * m.pages || /jstor|author profiles|not-for-profit|collaborating with|terms (?:&|and) conditions/i.test(m.title + ' ' + m.abstract));
-  for (const m of [...P.values()].filter(odd)) {
+  const all = [...P.values()], rest = all.filter(m => m.v >= 3 && m.v < PV && !m.ed && m.src && m.pages && !odd(m)); // v3'ten beri elle düzeltme işaretleniyor: üstüne yazılmaz
+  for (const m of [...all.filter(odd), ...rest]) {
     while (work || bkBusy) await wait(3000); if (!P.has(m.id)) continue;
     const b = await idb('readonly', s => s.get(m.id)); if (!b) continue; // PDF başka cihazda: dosya yeniden eklenince düzelir
     try {
       const r = await readPdf(new Blob([b]), () => {}); if (!P.has(m.id)) continue;
-      if (!r.doc.cover || !r.doc.sents.length) { m.v = PV; saveMeta(m); continue; }
+      if (!r.doc.sents.length || !r.doc.cover && r.doc.title === m.title && r.doc.abstract === m.abstract) { m.v = PV; saveMeta(m); continue; }
       flush(); const mine = cur?.id === m.id, o = await register(r.doc, { src: m.src, pages: r.pages }, m); if (o.dup) { m.v = PV; saveMeta(m); continue; }
-      await keepPdf(o.id, r.keep); n++; if (mine && !document.querySelector('dialog[open]')) await openPaper(o.id, true); drawLib(); $('tSay').textContent = `${n} ${n === 1 ? 'paper' : 'papers'} with a cover page read again`;
+      await keepPdf(o.id, r.keep); n++; if (mine && !document.querySelector('dialog[open]')) await openPaper(o.id, true); drawLib(); $('tSay').textContent = `${n} ${n === 1 ? 'paper' : 'papers'} read again`;
     } catch { /* okunamadı: eski hali kalır */ }
     await wait(200);
   }
@@ -275,13 +276,13 @@ function drawPane() {
   const X = $('pane');
   if (ui.tab === 'abs') {
     const r = rel.get(ui.i), T = doc.abstract, kids = [];
-    if (cur.guessed) kids.push(h('p', { className: 'hint' }, 'No abstract heading found, so this was picked from the opening text. ', h('button', { onclick: editMeta }, 'Fix abstract')));
+    if (cur.guessed) kids.push(h('p', { className: 'hint' }, 'No abstract heading found, so this is the untitled text at the start of the paper. ', h('button', { onclick: editMeta }, 'Fix abstract')));
     if (T) {
       // özet tek parça durur; seçili kısmın karşılığı yalnızca renklenir
       const p = h('p', { id: 'abstract', lang: cur.lang }); let at = 0; const mine = r ? stems(doc.sents[r.i].t) : null;
       parts.forEach((x, k) => { p.append(T.slice(at, x.a)); const t = T.slice(x.a, x.b), on = r?.a === k; p.append(h('span', { className: on ? 'hit' : '', onclick: () => { if (getSelection().toString()) return; const n = [...rel.values()].filter(q => q.a === k).sort((a, b) => b.s - a.s)[0]; if (n) go(n.i); } }, ...(on ? marked(t, s => mine.has(s)) : [t]))); at = x.b; });
       p.append(T.slice(at)); kids.push(p);
-    } else kids.push(h('p', {}, 'This paper has no abstract. ', h('button', { onclick: editMeta }, 'Add abstract')));
+    } else kids.push(h('p', {}, 'No abstract found. Related parts are matched by the title and keywords. ', h('button', { onclick: editMeta }, 'Add abstract')));
     if (r) kids.push(h('p', { id: 'why' }, h('b', {}, LV[r.lv]), [pageOf(r.i) ? ` · p.\u00a0${pageOf(r.i)}` : '', r.kw.length ? ` · ${r.kw.slice(0, 4).join(', ')}` : ''].join(''), r.like?.length ? h('span', {}, 'Close to parts you added: ' + r.like.slice(0, 4).join(', ')) : null, r.why ? h('span', {}, r.why) : null, h('button', { id: 'keepPart', onclick: () => { addMark({ t: doc.sents[r.i].t, s: r.i, o: 0, e: r.i, f: doc.sents[r.i].t.length }); keep(drawText); drawMode(); } }, 'Add to my parts')));
     const chip = k => { const b = h('button', { className: 'chip', onclick: () => pickKw(k) }, kwName(k), h('small', {}, String(k.n))); b.setAttribute('aria-pressed', ui.kw === k.k); return b; };
     if (rate.own.length) kids.push(h('h3', {}, 'Keywords'), h('div', { className: 'chips' }, ...rate.own.map(chip)));
