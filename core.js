@@ -191,6 +191,16 @@ function markNotes(lines, size, fp) {
     }
   }
 }
+// Künyeli kapak: "Title: ... / Author: ... / Source: ... / Published by: ..."
+const TLAB = /^(?:(?:article|paper|chapter|essay|report|document) )?title\s*:/i, LAB = /^(?:(?:article|paper|chapter|essay|report|document|book|journal) )?(?:title|sub-?title|authors?|author\(s\)|editors?|editor\(s\)|source|journal|publication|published(?: by| in| on)?|publisher|date|year|volume|vol|issue|pages?|pp|doi|issn|isbn|(?:stable |permanent )?(?:url|link)|abstract|summary|key\s?-?words?|citation|to cite[^:]{0,30}|language|affiliation|institution|copyright|license|accessed)\s*:/i;
+function titleRecord(pg) {
+  const a = pg.findIndex(l => TLAB.test(l.t)); if (a < 0) return null;
+  const others = pg.map((l, i) => i !== a && Math.abs(i - a) < 14 && /^(?:author|source|journal|publi|editor|doi|date|volume|citation)/i.test(l.t) && LAB.test(l.t) ? i : -1).filter(i => i >= 0);
+  if (!others.length) return null; // yanında yazar/kaynak satırı yoksa künye değildir
+  const got = [pg[a].t.replace(TLAB, '').trim()].filter(Boolean); let e = a + 1;
+  for (; e < pg.length && got.length < 6; e++) { const l = pg[e], q = pg[e - 1]; if (LAB.test(l.t) || got.length && l.y - q.y > Math.max(l.h, q.h) * 2.6) break; got.push(l.t); }
+  const title = got.join(' ').trim(); return title.length > 5 && title.length < 400 ? { title, last: pg[Math.max(e - 1, ...others)] } : null;
+}
 function skipCovers(lines, size) {
   let fp = lines[0]?.p ?? 0, title = '', sure = false; const last = lines[lines.length - 1]?.p ?? 0;
   let authors = '';
@@ -198,6 +208,7 @@ function skipCovers(lines, size) {
     // kapakta yazılma sırası karışık olabilir: yukarıdan aşağı diz
     const pg = lines.filter(l => l.p === fp).sort((a, b) => a.y - b.y || a.x - b.x), nx = lines.filter(l => l.p === fp + 1), ab = L => L.findIndex(l => RX.abs.test(l.t)), here = ab(pg), next = ab(nx), js = pg.some(l => /stable url:|jstor/i.test(l.t));
     if (!nx.length || here >= 0 && next < 0 && pg.slice(here).reduce((n, l) => n + l.t.length, 0) > 500 && !js) break;
+    const rec = titleRecord(pg); if (rec && !js && here < 0 && pg.reduce((n, l) => n + l.t.length, 0) < 1800) { title = rec.title; sure = true; const n = pg.find(l => /^authors?(?:\(s\))?\s*:/i.test(l.t)); if (n) authors = n.t.replace(/^[^:]*:/, ''); fp++; continue; }
     const sign = pg.some(l => COVER.test(l.t)), chars = pg.reduce((n, l) => n + l.t.length, 0), wide = l => l.t.split(' ').length > 2;
     const big = L => { const c = L.filter(l => !COVER.test(l.t) && !FRONT.test(l.t) && l.t.split(' ').length > 1), mx = Math.max(0, ...c.map(l => l.h)), a = L.findIndex(l => l.h === mx && c.includes(l)); let b = a; while (L[b + 1] && Math.abs(L[b + 1].h - mx) < mx * .03 && b - a < 5) b++; return a >= 0 && mx > size * 1.15 ? L.slice(a, b + 1).map(l => l.t).join(' ') : ''; };
     if (!sign) { // imzasız kapak: az yazı var, asıl başlık sonraki sayfada
@@ -205,7 +216,7 @@ function skipCovers(lines, size) {
       const plain = here < 0 && chars < 1500 && (next > 0 && next < 45 && nx.slice(0, next).some(l => l.h > size * 1.15 && wide(l)) || t1.split(' ').length > 2 && t0 && nx.reduce((n, l) => n + l.t.length, 0) > 1500 && share(bag(t1), bag(t0)) >= .6 && share(bag(t0), bag(t1)) >= .6 || chars < 600 && t1.split(' ').length > 2 && (!t0 || /journal|university|volume|\bvol\b|proceedings|institute|\bpress\b|repository|library|issn|review of/i.test(t0)));
       if (k || !plain) break;
     }
-    const lab = re => pg.findIndex(l => re.test(l.t)), ct = lab(/^(?:chapter|report|article|document) title:/i), au = lab(/^(?:(?:chapter |report |book )?(?:author|editor)\(s\)|reviewed work\(s\)|source):/i);
+    const lab = re => pg.findIndex(l => re.test(l.t)), ct = lab(TLAB), au = lab(/^(?:(?:chapter |report |book )?(?:author|editor)\(s\)|reviewed work\(s\)|source):/i);
     if (js) { const n = lab(/author\(s\):/i); if (n >= 0) authors = pg[n].t.replace(/^.*?\(s\):/, ''); }
     if (js && ct >= 0) { let e = ct + 1; while (pg[e] && !/^[\p{L}() ]{4,24}:/u.test(pg[e].t) && e - ct < 5) e++; title = pg.slice(ct, e).map(l => l.t).join(' ').replace(/^[^:]*:\s*/, ''); sure = true; }
     else if (js && au > 0) {
@@ -257,7 +268,7 @@ function parse(lines, isPdf) {
   lines.forEach(l => l.t = l.t.replace(/^(\d+(?:\.\d+)*)\s*\|\s*(?=\p{L})/u, '$1 '));
   let fp = 0, cover = null;
   if (isPdf) {
-    lines = lines.filter(l => !STAMP.test(l.t));
+    lines = lines.filter(l => !STAMP.test(l.t) && !/^[_\s]{6,}$/.test(l.t));
     const hs = {}; lines.forEach(l => { const k = Math.round(l.h * 2) / 2; hs[k] = (hs[k] || 0) + l.t.length; });
     cover = skipCovers(lines, +Object.entries(hs).sort((a, b) => b[1] - a[1])[0]?.[0] || 10); const p0 = lines[0]?.p ?? 0; fp = cover.fp; if (fp > p0) lines = lines.filter(l => l.p >= fp); else cover = null;
     lines = dropContents(lines, fp);
@@ -309,7 +320,9 @@ function parse(lines, isPdf) {
     const c = bag(cover.title), at = lines.slice(0, 60).map((l, i) => { const b = bag(l.t); return l.p === fp && b.size && share(b, c) >= .6 && (b.size > 1 || c.size < 4) ? i : -1; }).filter(i => i >= 0);
     let e = at[0] ?? -1; for (const i of at.slice(1)) if (i - e <= 2) e = i; const found = at.length && share(c, bag(lines.slice(at[0], e + 1).map(l => l.t).join(' '))) >= .5;
     while (found && lines[e + 1] && Math.abs(lines[e + 1].h - lines[e].h) < lines[e].h * .07 && share(bag(lines[e + 1].t), c) >= .6) e++; // başlığın tek kelimelik son satırı
-    if (found) titleEnd = e; if (cover.sure || found && share(bag(title), c) < .6) { title = cover.title; if (!found) titleEnd = Math.max(-1, Math.min(titleEnd, 12)); }
+    if (found) titleEnd = e; if (cover.sure || found && share(bag(title), c) < .6) { title = cover.title; if (!found) titleEnd = cover.sure && !(lines[titleEnd]?.h > size * 1.15) ? -1 : Math.max(-1, Math.min(titleEnd, 12)); }
+  } else if (isPdf && !cover) { // künye makalenin kendi ilk sayfasındaysa
+    const rec = titleRecord(lines.filter(l => l.p === fp)); if (rec) { title = rec.title; titleEnd = lines.indexOf(rec.last); }
   }
 
   title = title.replace(/\s*[*†‡§¶∗]+$/, '');
