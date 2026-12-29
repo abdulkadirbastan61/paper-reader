@@ -311,6 +311,25 @@ function opening(lines, from, { size, font, fp, used, authors }) {
   if (take[0].n > 3000) return null;
   return { text: take.map(p => p.text).join(' '), idx: take.flatMap(p => p.idx) };
 }
+// Taramada bozulmuş etiketler: "ABSTRAC T.", "A B S T R A C T", "ABSTRAGT", "KEY WORDS:" -> doğru yazım
+const LABELS = ['ABSTRACT', 'KEYWORDS', 'SUMMARY'];
+function near(a, b) { // en çok bir harf farkı
+  if (a === b) return true; if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++; let x = a.length, y = b.length; while (x > i && y > i && a[x - 1] === b[y - 1]) { x--; y--; } return x - i <= 1 && y - i <= 1;
+}
+function fixLabel(t) {
+  const lone = t.length < 22;
+  for (const exact of [true, false]) for (const w of LABELS) for (const n of exact ? [w.length] : [w.length, w.length + 1, w.length - 1]) { // boşlukları atlayarak n harf al
+    let i = 0, k = 0, got = ''; while (i < t.length && k < n) { const c = t[i++]; if (/[\p{L}\d|!]/u.test(c)) { got += c; k++; } else if (!/[\s'’`.,-]/.test(c)) break; }
+    const G = got.toUpperCase().replace(/0/g, 'O').replace(/[1|!]/g, 'I').replace(/5/g, 'S'); if (k < n || !(exact ? G === w : near(G, w))) continue;
+    const rest = t.slice(i), caps = (got.match(/\p{Lu}/gu) || []).length; if (/^[\p{L}\d]/u.test(rest)) continue; // sözcük burada bitmiyor
+    const mark = /^\s*[.:—–-]/.test(rest), alone = lone && !/\p{L}/u.test(rest);
+    if (!alone && caps < n - 1 && !(mark && /^\p{Lu}/u.test(got) && (exact || !/\s/.test(t.slice(0, i))))) continue;
+    if (!alone && !mark && !(exact && caps === n && /\s/.test(t.slice(0, i))) && !/^\s+[\p{Lu}'‘“"]/u.test(rest)) continue;
+    return w[0] + w.slice(1).toLowerCase() + (alone ? '' : (mark ? '' : ':') + rest);
+  }
+  return t;
+}
 function parse(lines, isPdf) {
   lines.forEach(l => l.t = unspace(l.t.normalize('NFC').replace(/ﬁ/g, 'fi').replace(/ﬂ/g, 'fl').replace(/\u00ad/g, '').replace(/\b(?:([B-HJ-Z]|I(?= NTRO| MPLE| NTER)) (\p{Lu}{3,})|(A) (BSTRACT|CKNOWLEDG\w+|NALYSIS|PPROACH|LGORITHMS?|RCHITECTURE|PPENDIX))(?!\p{L})/gu, '$1$2$3$4')));
   hyph = new Set(); lines.forEach(l => { for (const m of l.t.matchAll(/(?<!\p{L})(\p{L}+)(?=(-\p{L}{3,}))/gu)) hyph.add((m[1] + m[2]).toLowerCase()); });
@@ -321,6 +340,7 @@ function parse(lines, isPdf) {
     const hs = {}; lines.forEach(l => { const k = Math.round(l.h * 2) / 2; hs[k] = (hs[k] || 0) + l.t.length; });
     cover = skipCovers(lines, +Object.entries(hs).sort((a, b) => b[1] - a[1])[0]?.[0] || 10); const p0 = lines[0]?.p ?? 0; fp = cover.fp; if (fp > p0) lines = lines.filter(l => l.p >= fp); else cover = null;
     lines = dropContents(lines, fp);
+    lines.forEach(l => { if (l.p <= fp + 2 && !RX.abs.test(l.t) && !RX.kw.test(l.t)) l.t = fixLabel(l.t); });
     const v = vocabOf(lines); lines.forEach(l => { l.t = respace(fixLigatures(l.t, v), v); });
     // dergi bandı: "journal homepage" ya da "Contents lists" satırına komşu iri yazı
     const mast = lines.filter(l => l.p === fp && /journal homepage|contents lists available/i.test(l.t));
@@ -646,5 +666,5 @@ function autoGroups(ms) {
   return out;
 }
 const Core = { detectLang, tokens, sentences, widen, spills, pdfLines, textLines, parse, autoKeywords, findTerm, findUse, link, relate, extraKeywords, rateKeywords, scoreTerms, autoGroups, roleOf };
-if (typeof module !== 'undefined') module.exports = Core; else self.Core = Core;
+if (typeof module !== 'undefined') module.exports = { ...Core, fixLabel }; else self.Core = Core;
 }
