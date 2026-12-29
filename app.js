@@ -79,7 +79,7 @@ async function readPdf(file, say) {
 }
 const marksOf = m => m.marks || [];
 const hash = s => { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = a * 33 ^ c; b = b * 31 ^ c; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
-const PV = 6; // ayrıştırıcı sürümü: eski sürümle eklenen dosya yeniden eklenirse güncellenir
+const PV = 7; // ayrıştırıcı sürümü: eski sürümle eklenen dosya yeniden eklenirse güncellenir
 async function register(d, extra = {}, old) {
   const id = 'p' + hash(d.sents.map(s => s.t).join('').slice(0, 60000)); if (P.has(id) && old?.id !== id) return { id, dup: true };
   const words = d.sents.reduce((n, s) => n + s.t.split(' ').length, 0);
