@@ -232,6 +232,25 @@ function markNotes(lines, size, fp) {
     }
   }
 }
+// Tablolar: "TABLE 1" satırından, tam genişlikteki metin yeniden başlayana dek. Başlık da özet de sayılmazlar; altlarındaki "Notes/Source" yazısı da tabloya aittir.
+function markTables(lines, size) {
+  const ws = lines.filter(l => l.t.length > 40 && Math.abs(l.h - size) < size * .08).map(l => l.x1 - l.x).sort((a, b) => a - b), wide = ws[ws.length >> 1] || 0; if (!wide) return;
+  const prose = l => l.h > size * .93 && l.x1 - l.x > wide * .8 && (l.t.match(/[\p{L}\s]/gu) || []).length / l.t.length > .85;
+  for (let i = 0; i < lines.length; i++) {
+    const c = lines[i]; if (!/^table\s+(?:\d{1,2}|[IVX]{1,5})[.:]?$/i.test(c.t)) continue;
+    let e = i + 1; for (; e < lines.length; e++) { const l = lines[e]; if (l.p !== c.p || l.y < c.y - 2 || prose(l) || RX.known.test(l.t) || RX.ref.test(l.t) || RX.app.test(l.t) || l.head && RX.num.test(l.t) && l.h > size * .97 && l.font !== c.font) break; }
+    for (let k = i; k < e; k++) { lines[k].table = true; lines[k].small = true; lines[k].head = false; }
+    i = e - 1;
+  }
+}
+// Tek başına duran bölüm numaraları: ortalanmış "I", "II", "III"
+function markRomans(lines) {
+  const got = []; lines.forEach((l, i) => {
+    if (l.table || l.note || !/^[IVX]{1,5}\.?$/.test(l.t)) return; const q = lines[i - 1], n = lines[i + 1]; if (!n || n.p !== l.p || n.y <= l.y) return;
+    if ((!q || q.p !== l.p || q.y > l.y || l.y - q.y > l.h * 1.7) && n.y - l.y > l.h * 1.3 && l.x > n.x + (n.x1 - n.x) * .25) got.push(l);
+  });
+  if (new Set(got.map(l => l.t.replace('.', ''))).size > 1) got.forEach(l => { l.head = l.roman = true; l.small = false; });
+}
 // Künyeli kapak: "Title: ... / Author: ... / Source: ... / Published by: ..."
 const TLAB = /^(?:(?:article|paper|chapter|essay|report|document) )?title\s*:/i, LAB = /^(?:(?:article|paper|chapter|essay|report|document|book|journal) )?(?:title|sub-?title|authors?|author\(s\)|editors?|editor\(s\)|source|journal|publication|published(?: by| in| on)?|publisher|date|year|volume|vol|issue|pages?|pp|doi|issn|isbn|(?:stable |permanent )?(?:url|link)|abstract|summary|key\s?-?words?|citation|to cite[^:]{0,30}|language|affiliation|institution|copyright|license|accessed)\s*:/i;
 function titleRecord(pg) {
@@ -280,7 +299,7 @@ function opening(lines, from, { size, font, fp, used, authors }) {
   const paras = []; let cur = null, ended = false, names = 0, foot = -1, unit = 1, long = null; // iki sütunlu makalede her sütun ayrı bir sayfa sayılır
   const good = p => p && p.n >= 150;
   for (let i = from; i < lines.length && lines[i].p <= fp + 2 && i < from + 420; i++) {
-    const l = lines[i], q = lines[i - 1], nx = lines[i + 1]; if (used.has(i)) { if (paras.some(good)) { ended = 'intro'; break; } cur = null; continue; } if (l.note) continue;
+    const l = lines[i], q = lines[i - 1], nx = lines[i + 1]; if (used.has(i)) { if (paras.some(good)) { ended = 'intro'; break; } cur = null; continue; } if (l.note || l.table) continue;
     if (l.t.length > 25) { if (long && (long.p !== l.p || l.y < long.y - size * 2 && l.x > long.x + l.pw * .25)) unit++; long = l; } if (unit > 3) break;
     if (foot === l.p && l.y > l.ph * .62) continue; if (note(l)) { foot = l.p; continue; }
     const dy = q && q.p === l.p ? l.y - q.y : null, room = dy === null || dy < 0 || dy > lead * 1.35, alone = room && (!nx || nx.p !== l.p || nx.y - l.y > lead * 1.2 || nx.y < l.y || Math.abs(nx.h - l.h) > l.h * .12), short = l.t.length < 80 && !/[.,;:]$/.test(l.t.replace(/^[\dIVX]+\.$/, ''));
@@ -306,7 +325,7 @@ function opening(lines, from, { size, font, fp, used, authors }) {
   };
   const rest = paras.filter(p => p.n >= 60), at = p => rest.findIndex(q => q.idx[0] === p.idx[0]), total = rest.filter(p => p.idx[0] >= c[0].idx[0]).reduce((n, p) => n + p.n, 0);
   let take = null;
-  for (let k = 0; k < c.length && !take; k++) { const nx = rest[at(c[k]) + 1]; if (nx && differs(c[k], nx)) take = c.slice(0, k + 1); }
+  for (let k = 0; k < c.length && !take; k++) { const nx = rest[at(c[k]) + 1]; const all = c.slice(0, k + 1); if (nx && differs(c[k], nx) && all.filter(p => differs(p, nx)).reduce((n, p) => n + p.n, 0) > all.reduce((n, p) => n + p.n, 0) * .5) take = all; } // araya giren küçük puntolu alıntı, öncesini özet yapmaz
   if (!take || take.reduce((n, p) => n + p.n, 0) > 3000) { const other = c.every(p => feat(p.idx.map(k => lines[k])).f < .2); if (total > (ended === 'intro' || other ? 3000 : 1800)) return null; take = c; } // Introduction ya da Keywords'ün hemen önündeki yazı uzun da olsa özettir
   while (take.length > 1 && take.reduce((n, p) => n + p.n, 0) > 3000) take.pop();
   if (take[0].n > 3000) return null;
@@ -412,7 +431,7 @@ function parse(lines, isPdf) {
     // iki satıra taşan numaralı başlık
     const p = lines[i - 1]; if (!l.head && p?.head && /^\d/.test(p.t) && p.t.length > 25 && l.font === p.font && l.font !== font && Math.abs(l.h - p.h) < .2 && !l.gap && !l.jump && l.t.length < 80 && !/[.!?]$/.test(l.t)) { l.head = true; l.cont = true; }
   });
-  if (isPdf) { markNotes(lines, size, fp); lines.forEach(l => { if (l.note) { l.small = true; l.head = false; } }); }
+  if (isPdf) { markTables(lines, size); markNotes(lines, size, fp); lines.forEach(l => { if (l.note) { l.small = true; l.head = false; } }); markRomans(lines); }
   const lang = detectLang(lines.map(l => l.t).join(' '));
 
   // başlık: ilk sayfanın üst yarısındaki en büyük punto
@@ -507,7 +526,7 @@ function parse(lines, isPdf) {
   const flush = () => {
     if (!buf.length) return;
     const { text, map } = join(buf), letters = (text.match(/\p{L}/gu) || []).length;
-    if (text.length > 2 && (bufKind === 'h' || letters > 2)) {
+    if ((text.length > 2 || bufKind === 'h' && buf[0].roman) && (bufKind === 'h' || letters > 2)) {
       const kind = bufKind === 'p' && (letters / text.length < .55 || text.length < 25 && !/[.!?:]$/.test(text)) ? 'n' : bufKind, from = sents.length;
       const cuts = kind === 'h' ? [[0, text.length]] : sentences(text);
       for (const [a, b] of cuts) {
