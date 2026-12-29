@@ -170,11 +170,12 @@ const bag = t => new Set((t.toLowerCase().match(/[\p{L}\d]{3,}/gu) || [])), shar
 function steady(lines) {
   const side = l => l.x1 < l.pw / 2 + 8 ? 0 : l.x > l.pw / 2 - 8 ? 1 : 2, next = (a, b) => a && a.p === b.p && side(a) === side(b) && b.y > a.y && b.y - a.y < Math.max(a.h, b.h) * 1.7;
   let n = 0, off = 0; lines.forEach((l, i) => { const q = lines[i - 1]; if (next(q, l) && q.t.length > 20 && l.t.length > 20) { n++; const d = Math.abs(l.h - q.h) / q.h; if (d > .012 && d < .3) off++; } });
-  if (n < 30 || off < n * .35) return;
+  if (n < 30 || off < n * .35) return false;
   const med = g => { const a = g.map(l => l.h).sort((x, y) => x - y); return a[a.length >> 1]; }, groups = []; let g = [];
   lines.forEach((l, i) => { if (g.length && next(lines[i - 1], l) && l.h / med(g) > .72 && l.h / med(g) < 1.38) g.push(l); else { g = [l]; groups.push(g); } });
   const big = groups.filter(x => x.length > 5), body = med(big.flat().length ? big.flat() : lines);
   for (const x of groups) { let h = med(x); if (Math.abs(h - body) < body * (x.length < 4 && x[0].t.length > 25 ? .12 : .06)) h = body; x.forEach(l => { l.h = h; }); }
+  return true;
 }
 // Yazısı sayfa dışına taşan PDF: okuyucu taşan harfleri atar. Sayfa kutusunu (yalnızca okurken) genişletilmiş bir kopya döndürür.
 function widen(bytes) {
@@ -330,17 +331,59 @@ function fixLabel(t) {
   }
   return t;
 }
+// Özetteki tarama hataları: "wayfinite" -> "way finite", "communica tion" -> "communication", "I65I" -> "1651", "cornmerce" -> "commerce".
+// Kanıt yoksa dokunma: sözcük sözlükte yok, makalede başka yerde geçmiyor ve tek bir makul okunuş var.
+let dict = null;
+function setWords(packed) { // [sık, seyrek]; her sözcük: öncekiyle ortak harf sayısı + kalan
+  if (dict || !packed) return; dict = packed.map(s => { const o = new Set(); let p = ''; for (const m of s.matchAll(/([A-Z\[-`])([a-z]*)/g)) { p = p.slice(0, m[1].charCodeAt(0) - 65) + m[2]; o.add(p); } return o; });
+}
+const TINY = new Set('a of in to by on as is it an or at we be no so he if do up us my'.split(' ')), PRE = /^(?:re|un|non|anti|counter|inter|intra|post|pre|sub|super|self|multi|micro|macro|over|under|out|down|up|after|fore|by|on|in|co|de|dis|mis|ex|pro|trans|bio|eco|neo|geo|semi|hyper|cyber|meta|para|proto|pseudo|quasi|ultra)$/, SUF = /^(?:like|wise|hood|ship|less|able|ible|ward|wards|man|men|ness|ism|ist|ists|isms|ing|ings|ed|er|ers|or|ors|al|ally|ly|ion|ions|ity|ment|ments|age|ages|ant|ants|ate|ates|est|ics|work|works|book|books|chain|ware|ability|puts|put|set|sets|time|point|points|plane|planes)$/;
+const MIX = [['rn', 'm'], ['m', 'rn'], ['cl', 'd'], ['li', 'h'], ['ii', 'u'], ['vv', 'w'], ['tl', 'd'], ['ri', 'n'], ['1', 'l'], ['1', 'i'], ['0', 'o'], ['5', 's'], ['c', 'e'], ['e', 'c'], ['l', 'i'], ['i', 'l'], ['h', 'b'], ['b', 'h'], ['n', 'u'], ['u', 'n'], ['f', 's'], ['t', 'l'], ['o', 'c']];
+const YEAR = t => { const y = t.replace(/[Il|i]/g, '1').replace(/[Oo]/g, '0'); return /^(?:1[4-9]\d\d|20[0-2]\d)$/.test(y) ? y : null; };
+function mendText(text, all) {
+  if (!text || !dict) return text;
+  const [often, rare] = dict, base = w => w.toLowerCase().replace(/['’]s?$/, ''), known = w => { const b = base(w); return often.has(b) || rare.has(b) || /^[ai]$/.test(b); };
+  const cnt = new Map(); for (const m of all.matchAll(/\p{L}+(?:['’]\p{L}+)?/gu)) { const b = base(m[0]); cnt.set(b, (cnt.get(b) || 0) + 1); }
+  const seen = w => cnt.get(base(w)) || 0;
+  // yıllar: harfe dönmüş rakamlar
+  const years = t => t.replace(/(?<![\p{L}\d])[\dIl|iOo]{4}(?=s?(?![\p{L}\d]))/gu, m => /\d/.test(m) && /[^\d]/.test(m) && YEAR(m) || m);
+  const flat = years(all.replace(/\s+/g, ' ')); let t = years(text);
+  // son rakamı düşmüş yıl ("I65 Navigation Act"): makalenin kendisi aynı sözlerle tam yılı veriyorsa
+  t = t.replace(/(?<![\p{L}\d])[Il]([5-9]\d)(?=\s+(\p{L}+(?:\s+\p{L}+)?))/gu, (m, d, next) => {
+    const c = {}; for (const x of flat.matchAll(new RegExp('(?<!\\d)(1' + d + '\\d)\\s+' + next.replace(/\s+/g, '\\s+'), 'gi'))) c[x[1]] = (c[x[1]] || 0) + 1;
+    if (/\s/.test(next)) for (const x of flat.matchAll(new RegExp(next.replace(/\s+/g, '\\s+') + '\\s+(?:of|in)\\s+(1' + d + '\\d)(?!\\d)', 'gi'))) c[x[1]] = (c[x[1]] || 0) + 1; // "the Navigation Act of 1651"
+    const k = Object.keys(c); return k.length === 1 ? k[0] : m;
+  });
+  // bölünmüş sözcük: iki parçadan en az biri sözcük değil, birleşince sözcük
+  t = t.replace(/(?<![\p{L}\d'’-])(\p{L}{1,14}) (\p{Ll}{2,14})(?![\p{L}\d'’-])/gu, (m, a, b) => known(b) && (known(a) || a.length < 2 || TINY.has(b) || a.length + b.length < 6) || TINY.has(a.toLowerCase()) && known(b) || a.length + b.length < 4 || !often.has((a + b).toLowerCase()) || /^\p{Lu}/u.test(a) && !often.has(a.toLowerCase()) && seen(a) > 1 ? m : a + b);
+  return t.replace(/(?<![\p{L}\d'’/._:@%-])[\p{L}\d]{4,}(?![\p{L}\d/_@-]|[.:]\p{L})/gu, (w, at) => {
+    const l = w.toLowerCase(); if (/^\d+\p{L}{0,2}$/u.test(w) || known(w) || seen(w) > 2) return w;
+    const cap = /^\p{Lu}/u.test(w), start = at === 0 || /[.!?]["'”’)]*\s*$/.test(t.slice(0, at)); if (/^\p{Lu}{2,}/u.test(w)) return w;
+    // yapışmış iki sözcük; ikincisi özel ad olabilir: ofSheffield
+    const hump = w.match(/^(\p{Ll}+)(\p{Lu}\p{Ll}{2,})$/u); if (hump && known(hump[1]) && (TINY.has(hump[1].toLowerCase()) || hump[1].length > 2) && (known(hump[2]) || seen(hump[2]) > 1)) return hump[1] + ' ' + hump[2];
+    if (cap && !start) return w; // özel ad
+    const same = x => cap ? x[0].toUpperCase() + x.slice(1) : x, fix = new Set();
+    for (const [a, b] of MIX) for (let i = l.indexOf(a); i >= 0; i = l.indexOf(a, i + 1)) { if (/\d/.test(a) && !/[a-z]/.test(l[i + 1] || '')) continue; const x = l.slice(0, i) + b + l.slice(i + a.length); if (often.has(x)) fix.add(x); }
+    const pick = [...fix].sort((x, y) => seen(y) - seen(x)); if (l.length > 4 && pick.length && (pick.length === 1 && (seen(pick[0]) || l.length > 6) || seen(pick[0]) > 1 && seen(pick[0]) > 3 * (seen(pick[1] || '') || 0))) return same(pick[0]);
+    if (cap) return w; const cut = []; if (/^[a-z]+$/.test(l)) for (let i = 1; i < l.length - 1; i++) {
+      const a = l.slice(0, i), b = l.slice(i), small = TINY.has(a) || TINY.has(b); if (!(a.length < 3 ? TINY.has(a) : often.has(a)) || !(b.length < 3 ? TINY.has(b) : often.has(b)) || PRE.test(a) && !(TINY.has(a) && seen(b) > 1 && !/^(?:re|co|de)$/.test(a)) || SUF.test(b)) continue;
+      const sa = seen(a), sb = seen(b);
+      if (small ? TINY.has(a) ? b.length > 3 && sb && l.length > 6 : a.length > 4 && sa && /^(?:of|in|to|is|as)$/.test(b) : sa && sb && seen(w) < 2 && Math.max(a.length, b.length) > 4 && l.length > 8) cut.push([a, b, Math.min(sa, sb) + Math.min(a.length, b.length) * 2]);
+    }
+    cut.sort((x, y) => y[2] - x[2]); return cut.length ? same(cut[0][0] + ' ' + cut[0][1]) : w;
+  }).replace(/(\p{L}) (['’])(?=[\s.,;:)]|$)/gu, '$1$2').replace(/(\p{L}) ([,.;:?!])(?=\s|$)/gu, '$1$2');
+}
 function parse(lines, isPdf) {
   lines.forEach(l => l.t = unspace(l.t.normalize('NFC').replace(/ﬁ/g, 'fi').replace(/ﬂ/g, 'fl').replace(/\u00ad/g, '').replace(/\b(?:([B-HJ-Z]|I(?= NTRO| MPLE| NTER)) (\p{Lu}{3,})|(A) (BSTRACT|CKNOWLEDG\w+|NALYSIS|PPROACH|LGORITHMS?|RCHITECTURE|PPENDIX))(?!\p{L})/gu, '$1$2$3$4')));
   hyph = new Set(); lines.forEach(l => { for (const m of l.t.matchAll(/(?<!\p{L})(\p{L}+)(?=(-\p{L}{3,}))/gu)) hyph.add((m[1] + m[2]).toLowerCase()); });
   lines.forEach(l => l.t = l.t.replace(/^(\d+(?:\.\d+)*)\s*\|\s*(?=\p{L})/u, '$1 '));
-  let fp = 0, cover = null;
+  let fp = 0, cover = null, ocr = false;
   if (isPdf) {
-    lines = lines.filter(l => !STAMP.test(l.t) && !/^[_\s]{6,}$/.test(l.t)); steady(lines);
+    lines = lines.filter(l => !STAMP.test(l.t) && !/^[_\s]{6,}$/.test(l.t)); ocr = steady(lines);
     const hs = {}; lines.forEach(l => { const k = Math.round(l.h * 2) / 2; hs[k] = (hs[k] || 0) + l.t.length; });
     cover = skipCovers(lines, +Object.entries(hs).sort((a, b) => b[1] - a[1])[0]?.[0] || 10); const p0 = lines[0]?.p ?? 0; fp = cover.fp; if (fp > p0) lines = lines.filter(l => l.p >= fp); else cover = null;
     lines = dropContents(lines, fp);
-    lines.forEach(l => { if (l.p <= fp + 2 && !RX.abs.test(l.t) && !RX.kw.test(l.t)) l.t = fixLabel(l.t); });
+    lines.forEach(l => { if (l.p <= fp + 2 && !RX.abs.test(l.t) && !RX.kw.test(l.t)) { const t = fixLabel(l.t); if (t !== l.t && /[\p{Lu}]{4}/u.test(l.t) && !/^(?:\S ){5}/.test(l.t)) ocr = true; l.t = t; } });
     const v = vocabOf(lines); lines.forEach(l => { l.t = respace(fixLigatures(l.t, v), v); });
     // dergi bandı: "journal homepage" ya da "Contents lists" satırına komşu iri yazı
     const mast = lines.filter(l => l.p === fp && /journal homepage|contents lists available/i.test(l.t));
@@ -506,6 +549,11 @@ function parse(lines, isPdf) {
   if (!abstract && !isPdf) { // yapıştırılan metin: ilk başlıktan önceki başlıksız yazı
     const c = blocks[0]; if (c?.k === 'p') { const t = sents.slice(c.a, c.z).map(x => x.t).join(' '); if (t.length > 150 && t.length < 2600) { abstract = t; guessed = true; } }
   }
+  // taranmış makalede özetin bozuk okunmuş sözcükleri
+  if (isPdf && lang === 'en' && dict) {
+    const all = lines.map(l => l.t).join('\n'); ocr ||= (all.match(/(?<![\p{L}\d])(?:[Il]\d{3}|1[\dIlo]*[Ilo][\dIlo]*\d|[Ili]\d[\dIlo]{2})(?![\p{L}\d])/gu) || []).filter(t => t.length === 4).length > 2;
+    if (ocr) { abstract = mendText(abstract, all); keywords = keywords.map(k => mendText(k, all)); }
+  }
   return { title: title.slice(0, 300) || 'Untitled paper', abstract, keywords, guessed, lang, blocks, sents, cover: !!cover };
 }
 let hyph = new Set(); // belgede satır içinde tireli geçen bileşikler: task-technology
@@ -665,6 +713,6 @@ function autoGroups(ms) {
   if (left.size) out.push({ id: 'g:', name: out.length ? 'Other papers' : 'All papers', ids: [...left] });
   return out;
 }
-const Core = { detectLang, tokens, sentences, widen, spills, pdfLines, textLines, parse, autoKeywords, findTerm, findUse, link, relate, extraKeywords, rateKeywords, scoreTerms, autoGroups, roleOf };
-if (typeof module !== 'undefined') module.exports = { ...Core, fixLabel }; else self.Core = Core;
+const Core = { setWords, detectLang, tokens, sentences, widen, spills, pdfLines, textLines, parse, autoKeywords, findTerm, findUse, link, relate, extraKeywords, rateKeywords, scoreTerms, autoGroups, roleOf };
+if (typeof module !== 'undefined') module.exports = { ...Core, fixLabel, mendText }; else self.Core = Core;
 }

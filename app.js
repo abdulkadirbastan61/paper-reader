@@ -63,6 +63,8 @@ const loadPdf = () => pdfLib ||= new Promise((ok, no) => {
   const a = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/', b = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
   go(a + 'pdf.min.js', a + 'pdf.worker.min.js', () => go(b + 'pdf.min.js', b + 'pdf.worker.min.js', () => { pdfLib = null; no(new Error('PDF reader could not load, check your connection')); }));
 });
+let wordsP; // sözlük yalnızca makale okunurken yüklenir; yüklenemezse okuma onsuz sürer
+const loadWords = () => wordsP ||= new Promise(ok => { const s = h('script', { src: 'sozluk.js' }); s.onload = () => { C.setWords(self.WORDS); self.WORDS = null; ok(); }; s.onerror = () => { s.remove(); wordsP = null; ok(); }; document.head.append(s); });
 const openPdf = async data => (await loadPdf()).getDocument({ data, isEvalSupported: false, verbosity: 0 }).promise;
 async function readPdf(file, say) {
   const buf = await file.arrayBuffer(), keep = buf.slice(0);
@@ -78,13 +80,14 @@ async function readPdf(file, say) {
   };
   let pages = await read(d);
   if (C.spills(pages)) try { const w = C.widen(new Uint8Array(keep)); if (w) { const e = await openPdf(w); pages = await read(e, pages.map(({ w, h, x0, y1 }) => ({ w, h, x0, y1 }))); e.destroy(); } } catch { /* ilk okuma kalır */ }
+  await loadWords();
   const lines = C.pdfLines(pages); d.destroy();
   if (lines.reduce((n, l) => n + l.t.length, 0) < 400) throw new Error('no text found. If it is a scan, run OCR on it first');
   return { doc: C.parse(lines, true), pages: pages.length, keep };
 }
 const marksOf = m => m.marks || [];
 const hash = s => { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = a * 33 ^ c; b = b * 31 ^ c; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
-const PV = 9; // ayrıştırıcı sürümü: eski sürümle eklenen dosya yeniden eklenirse güncellenir
+const PV = 10; // ayrıştırıcı sürümü: eski sürümle eklenen dosya yeniden eklenirse güncellenir
 async function register(d, extra = {}, old) {
   const id = 'p' + hash(d.sents.map(s => s.t).join('').slice(0, 60000)); if (P.has(id) && old?.id !== id) return { id, dup: true };
   const words = d.sents.reduce((n, s) => n + s.t.split(' ').length, 0);
