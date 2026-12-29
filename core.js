@@ -898,22 +898,6 @@ function scoreTerms(m, terms) {
   return { s, hit };
 }
 // kategori yoksa: ortak anahtar kelimelerden en çok 14 küme
-function autoGroups(ms) {
-  const cand = new Map(), byStem = new Map();
-  for (const m of ms) {
-    for (const k of m.keywords.length ? m.keywords : (m.top || []).slice(0, 5).map(x => x.w)) { const key = termKey(k, m.lang).trim(); if (key && !cand.has(key)) cand.set(key, k); }
-    const x = index(m); for (const s of new Set((x.kw + x.ti + x.ab + x.top).split(/[ |]+/))) byStem.has(s) ? byStem.get(s).push(m) : byStem.set(s, [m]);
-  }
-  let sets = [...cand].map(([key, k]) => ({ k, ids: key.split(' ').map(s => byStem.get(s) || []).sort((a, b) => a.length - b.length)[0].filter(m => scoreTerms(m, [k]).s >= 2).map(m => m.id) })).filter(x => x.ids.length > 1);
-  const left = new Set(ms.map(m => m.id)), out = [];
-  while (left.size && out.length < 14) {
-    sets = sets.map(x => ({ k: x.k, ids: x.ids.filter(i => left.has(i)) })).filter(x => x.ids.length > 1).sort((a, b) => b.ids.length - a.ids.length || b.k.length - a.k.length);
-    const b = sets[0]; if (!b) break;
-    out.push({ id: 'g:' + b.k, name: b.k, ids: b.ids }); b.ids.forEach(i => left.delete(i));
-  }
-  if (left.size) out.push({ id: 'g:', name: out.length ? 'Other papers' : 'All papers', ids: [...left] });
-  return out;
-}
-const Core = { setWords, detectLang, tokens, sentences, widen, spills, pdfLines, textLines, parse, autoKeywords, findTerm, findUse, link, relate, extraKeywords, rateKeywords, scoreTerms, autoGroups, roleOf };
+const Core = { setWords, detectLang, tokens, sentences, widen, spills, pdfLines, textLines, parse, autoKeywords, findTerm, findUse, link, relate, extraKeywords, rateKeywords, scoreTerms, roleOf };
 if (typeof module !== 'undefined') module.exports = { ...Core, fixLabel, mendText }; else self.Core = Core;
 }

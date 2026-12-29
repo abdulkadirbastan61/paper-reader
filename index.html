@@ -72,9 +72,9 @@
 <dialog id="dCat" aria-labelledby="hCat"><form method="dialog"><h2 id="hCat">Topics and my interests</h2>
   <label for="ints">My interest terms</label><input id="ints" placeholder="e.g. reading comprehension, attention, experiment">
   <p class="hint">Separate with commas. The library puts the closest papers first.</p>
-  <h3>Topics</h3><p class="hint">You choose the topics of a paper yourself, and a paper can have several. Terms are optional: a paper you have not sorted yet is suggested for the topic whose terms fit it best. With no topics, papers are grouped by shared keywords.</p>
+  <h3>Topics</h3><p class="hint">Each topic is a folder on the left. You decide which papers go in it: open a paper and choose “Add to a topic”, or use “Select several”. A paper can be in several topics. Papers without a topic wait under “No topic yet”.</p>
   <div id="catRows"></div>
-  <div class="row"><button type="button" id="catAdd">Add topic</button><button type="button" id="catAI" hidden>Suggest with Claude</button></div>
+  <div class="row"><button type="button" id="catAdd">Add topic</button></div>
   <p class="err" id="catErr" role="status"></p>
   <div class="row end"><button value="x">Cancel</button><button type="button" class="pri" id="catSave">Save</button></div></form></dialog>
 <dialog id="dBk" aria-labelledby="hBk"><form method="dialog"><h2 id="hBk">Backup</h2>
