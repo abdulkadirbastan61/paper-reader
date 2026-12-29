@@ -67,19 +67,24 @@ const openPdf = async data => (await loadPdf()).getDocument({ data, isEvalSuppor
 async function readPdf(file, say) {
   const buf = await file.arrayBuffer(), keep = buf.slice(0);
   let d; try { d = await openPdf(new Uint8Array(buf)); } catch (e) { throw new Error(e?.name === 'PasswordException' ? 'the file is password protected' : e?.message?.startsWith('PDF reader') ? e.message : 'the file could not be opened, it may be damaged'); }
-  const pages = [];
-  for (let i = 1; i <= d.numPages; i++) {
-    say(`page ${i}/${d.numPages}`);
-    const p = await d.getPage(i), v = p.getViewport({ scale: 1, rotation: 0 }), c = await p.getTextContent();
-    pages.push({ w: v.width, h: v.height, items: c.items.filter(t => t.str !== undefined && Math.abs(t.transform[1]) < .01 + Math.abs(t.transform[0]) * .2).map(t => ({ str: t.str, x: t.transform[4] - v.viewBox[0], y: v.viewBox[3] - t.transform[5], w: t.width, h: Math.hypot(t.transform[2], t.transform[3]) || t.height || 10, font: t.fontName })) });
-  }
+  const read = async (d, box) => {
+    const pages = [];
+    for (let i = 1; i <= d.numPages; i++) {
+      say(`page ${i}/${d.numPages}`);
+      const p = await d.getPage(i), v = p.getViewport({ scale: 1, rotation: 0 }), c = await p.getTextContent(), b = box?.[i - 1] || { w: v.width, h: v.height, x0: v.viewBox[0], y1: v.viewBox[3] };
+      pages.push({ ...b, items: c.items.filter(t => t.str !== undefined && Math.abs(t.transform[1]) < .01 + Math.abs(t.transform[0]) * .2).map(t => ({ str: t.str, x: t.transform[4] - b.x0, y: b.y1 - t.transform[5], w: t.width, h: Math.hypot(t.transform[2], t.transform[3]) || t.height || 10, font: t.fontName })) });
+    }
+    return pages;
+  };
+  let pages = await read(d);
+  if (C.spills(pages)) try { const w = C.widen(new Uint8Array(keep)); if (w) { const e = await openPdf(w); pages = await read(e, pages.map(({ w, h, x0, y1 }) => ({ w, h, x0, y1 }))); e.destroy(); } } catch { /* ilk okuma kalır */ }
   const lines = C.pdfLines(pages); d.destroy();
   if (lines.reduce((n, l) => n + l.t.length, 0) < 400) throw new Error('no text found. If it is a scan, run OCR on it first');
   return { doc: C.parse(lines, true), pages: pages.length, keep };
 }
 const marksOf = m => m.marks || [];
 const hash = s => { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = a * 33 ^ c; b = b * 31 ^ c; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
-const PV = 7; // ayrıştırıcı sürümü: eski sürümle eklenen dosya yeniden eklenirse güncellenir
+const PV = 8; // ayrıştırıcı sürümü: eski sürümle eklenen dosya yeniden eklenirse güncellenir
 async function register(d, extra = {}, old) {
   const id = 'p' + hash(d.sents.map(s => s.t).join('').slice(0, 60000)); if (P.has(id) && old?.id !== id) return { id, dup: true };
   const words = d.sents.reduce((n, s) => n + s.t.split(' ').length, 0);

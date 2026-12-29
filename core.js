@@ -43,7 +43,7 @@ const sentences = t => { // [[a,b],...]
 
 const unspace = t => /^(?:\p{L} ){4,}\p{L}\b/u.test(t) ? t.replace(/^((?:\p{L} ){4,}\p{L})(?=\s|$|[:.—-])/u, m => m.replace(/ /g, '')) : t;
 const RX = {
-  abs: /^(abstract|summary|özet|öz|özetçe)\s*(?:[:.—–-]+\s*|$|(?=\p{Lu}))/iu,
+  abs: /^(?:(?:\d{1,2}|[IVX]{1,3})[.)]?\s+(?=abstract\s*$))?(abstract|summary|özet|öz|özetçe)\s*(?:[:.—–-]+\s*|$|(?=\p{Lu}))/iu,
   kw: /^(key\s?-?words?(?: and phrases)?|index terms|anahtar\s+(?:kelime|sözcük)(?:ler)?(?:i)?)\s*(?:[:.—–-]+\s*|$|(?=\p{L}))/iu,
   ref: /^(?:\d+\.?\s+|[IVX]+\.\s+)?(references|bibliography|literature cited|works cited|kaynaklar|kaynakça|referanslar)\s*:?$/iu,
   app: /^(?:appendix|appendices|supplementary (?:data|material)s?|ekler|ek\s+\d)(?!\s+\w+\))/iu,
@@ -61,7 +61,7 @@ const roleOf = name => {
 
 // ---- PDF öğelerinden satırlar. pages: [{w,h,items:[{str,x,y,w,h,font}]}], y yukarıdan aşağı
 function pdfLines(pages) {
-  const all = [];
+  const all = [], over = spills(pages);
   pages.forEach((pg, pi) => {
     let segs = [], cur = null;
     for (const it of pg.items) {
@@ -79,6 +79,12 @@ function pdfLines(pages) {
       }
     }
     segs = segs.filter(s => s.t.trim());
+    // taramada bazı satırların görünmez yazısı sayfadan geniş kaydedilir: gerçek genişliğe indir
+    if (over) {
+      const wd = s => (s.x1 - s.x) / s.t.length / s.h, all = segs.filter(s => s.t.length > 15).map(wd).sort((a, b) => a - b), m = all[Math.floor(all.length * .4)];
+      if (m) segs.forEach(s => { if (s.t.length > 8 && wd(s) > m * (s.t.length > 20 ? 1.15 : 1.4)) s.x1 = s.x + s.t.length * s.h * m; });
+      segs.forEach(s => { const q = segs.find(o => o !== s && o.x > s.x + 40 && o.x > pg.w * .4 && Math.abs(o.y - s.y) < s.h * .6 && s.x1 > o.x); if (q) s.x1 = q.x - s.h * .8; }); // yan sütunun üstüne binmesin
+    }
     // satır satır örülmüş iki sütunu ayır
     const mid = pg.w / 2, side = s => s.x1 < mid + 8 ? 0 : s.x > mid - 8 ? 1 : 2;
     const L = segs.filter(s => side(s) === 0).length, R = segs.filter(s => side(s) === 1).length;
@@ -107,8 +113,12 @@ function pdfLines(pages) {
   const again = l => rep(l) || wide(l) && /^[\d\s|–-]+$/.test(l.t) && [-1, 0, 1].some(d => rows.has(l.p + '|' + (Math.round(l.y) + d)));
   const off = {}, num = l => wide(l) && /^[\s–-]*\d{1,4}[\s–-]*$/.test(l.t) ? +l.t.match(/\d+/)[0] - l.p : null;
   all.forEach(l => { const n = num(l); if (n !== null) (off[n] ||= new Set()).add(l.p); });
+  const top = {}; all.forEach(l => { if (!top[l.p] || l.y < top[l.p].y) top[l.p] = l; });
+  const inHead = l => { const m = top[l.p] === l && l.y < l.ph * .12 && l.t.length < 120 && (l.t.match(/^(\d{1,4})\s+\p{Lu}/u) || l.t.match(/\p{L}.*\s(\d{1,4})$/u)); return m ? +m[1] - l.p : null; };
+  const hd = {}; Object.values(top).forEach(l => { const n = inHead(l); if (n !== null) (hd[n] ||= new Set()).add(l.p); }); // yalnızca kendi aralarında say: "2 Overview" başlığı 2. sayfanın numarası sanılmasın
+  const headed = l => { const n = inHead(l); return n !== null && hd[n].size > 2; };
   const folio = l => { const n = num(l); return n !== null && off[n].size > 2; };
-  return all.filter(l => !again(l) && !folio(l) && !/^arxiv:\d/i.test(l.t) && !(edge(l) && (/^[\d\s|–-]+$/.test(l.t) || (seen[key(l)].size > 1))));
+  return all.filter(l => !again(l) && !folio(l) && !headed(l) && !/^arxiv:\d/i.test(l.t) && !(edge(l) && (/^[\d\s|–-]+$/.test(l.t) || (seen[key(l)].size > 1))));
 }
 const textLines = text => {
   const out = []; let gap = true;
@@ -156,6 +166,23 @@ const FRONT = /^(contents lists available|journal homepage|https?:\/\/(dx\.)?doi
 const COVER = /jstor is a not-for-profit|\bstable url:|author profiles for this publication|\bhal is a multi-?\s?disciplinary|full terms (?:&|and) conditions of (?:access|use)|please scroll down for article|this article was downloaded by|citation for published version|\btake.?down policy|^see profile$/i;
 const STAMP = /^this content downloaded (?:from|on)\b|all use subject to .*(?:jstor|terms)|^(?:\d{1,3}\.){3}\d{1,3} on (?:mon|tue|wed|thu|fri|sat|sun)\b|^https?:\/\/(?:about|www)\.jstor\.org\/\S+$|^electronic copy available at:?/i;
 const bag = t => new Set((t.toLowerCase().match(/[\p{L}\d]{3,}/gu) || [])), share = (a, b) => { let n = 0; for (const x of a) if (b.has(x)) n++; return a.size ? n / a.size : 0; };
+// Bazı taramalarda (JSTOR) her satırın puntosu biraz farklı kayıtlıdır. Aynı blokta duran satırlara bloğun ortanca puntosunu ver.
+function steady(lines) {
+  const side = l => l.x1 < l.pw / 2 + 8 ? 0 : l.x > l.pw / 2 - 8 ? 1 : 2, next = (a, b) => a && a.p === b.p && side(a) === side(b) && b.y > a.y && b.y - a.y < Math.max(a.h, b.h) * 1.7;
+  let n = 0, off = 0; lines.forEach((l, i) => { const q = lines[i - 1]; if (next(q, l) && q.t.length > 20 && l.t.length > 20) { n++; const d = Math.abs(l.h - q.h) / q.h; if (d > .012 && d < .3) off++; } });
+  if (n < 30 || off < n * .35) return;
+  const med = g => { const a = g.map(l => l.h).sort((x, y) => x - y); return a[a.length >> 1]; }, groups = []; let g = [];
+  lines.forEach((l, i) => { if (g.length && next(lines[i - 1], l) && l.h / med(g) > .72 && l.h / med(g) < 1.38) g.push(l); else { g = [l]; groups.push(g); } });
+  const big = groups.filter(x => x.length > 5), body = med(big.flat().length ? big.flat() : lines);
+  for (const x of groups) { let h = med(x); if (Math.abs(h - body) < body * (x.length < 4 && x[0].t.length > 25 ? .12 : .06)) h = body; x.forEach(l => { l.h = h; }); }
+}
+// Yazısı sayfa dışına taşan PDF: okuyucu taşan harfleri atar. Sayfa kutusunu (yalnızca okurken) genişletilmiş bir kopya döndürür.
+function widen(bytes) {
+  let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+  let hit = false; const t = s.replace(/(\/(?:Media|Crop)Box\s*\[\s*-?[\d.]+\s+-?[\d.]+\s+)(\d{3})(?=[\s.\d])/g, (m, a) => { hit = true; return a + '999'; });
+  if (!hit || t.length !== s.length) return null; const out = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) out[i] = t.charCodeAt(i); return out;
+}
+const spills = pages => pages.some(p => p.items.filter(t => t.str.trim() && t.x + t.w > p.w + 4).length > 1);
 // Baş sayfalardaki içindekiler tablosu: "Abstract 479 / Keywords 480 / I. Introduction 480". Etiketleri gerçek başlık sanılmasın.
 function dropContents(lines, fp) {
   const gone = new Set();
@@ -249,13 +276,14 @@ function opening(lines, from, { size, font, fp, used, authors }) {
   lines.forEach((l, i) => { const p = lines[i - 1]; if (p && p.p === l.p && l.y > p.y && l.y - p.y < size * 3) dys.push(l.y - p.y); if (l.p > fp && l.t.length > 30) ws.push(l.x1 - l.x); });
   const lead = mid(dys) || size * 1.2, wide = ws.sort((a, b) => a - b)[Math.floor(ws.length * .8)] || 0;
   const place = /universit|department|college|institut|school|\bpress\b|\bby\b|@|\d{4,}/i, note = l => l.y > l.ph * .62 && (l.h < size * .93 || l.y > l.ph * .82) && /^(?:[*†‡§]|\d{1,2}[.)]?\s?\p{L}|[a-d]\s)/u.test(l.t);
-  const paras = []; let cur = null, ended = false, names = 0, foot = -1;
+  const paras = []; let cur = null, ended = false, names = 0, foot = -1, unit = 1, long = null; // iki sütunlu makalede her sütun ayrı bir sayfa sayılır
   const good = p => p && p.n >= 150;
   for (let i = from; i < lines.length && lines[i].p <= fp + 2 && i < from + 420; i++) {
-    const l = lines[i], q = lines[i - 1], nx = lines[i + 1]; if (used.has(i)) { if (paras.some(good)) { ended = true; break; } cur = null; continue; } if (l.note) continue;
+    const l = lines[i], q = lines[i - 1], nx = lines[i + 1]; if (used.has(i)) { if (paras.some(good)) { ended = 'intro'; break; } cur = null; continue; } if (l.note) continue;
+    if (l.t.length > 25) { if (long && (long.p !== l.p || l.y < long.y - size * 2 && l.x > long.x + l.pw * .25)) unit++; long = l; } if (unit > 3) break;
     if (foot === l.p && l.y > l.ph * .62) continue; if (note(l)) { foot = l.p; continue; }
     const dy = q && q.p === l.p ? l.y - q.y : null, room = dy === null || dy < 0 || dy > lead * 1.35, alone = room && (!nx || nx.p !== l.p || nx.y - l.y > lead * 1.2 || nx.y < l.y || Math.abs(nx.h - l.h) > l.h * .12), short = l.t.length < 80 && !/[.,;:]$/.test(l.t.replace(/^[\dIVX]+\.$/, ''));
-    if (short && (RX.known.test(l.t) || RX.ref.test(l.t) || RX.num.test(l.t) || alone && /^(?:[IVX]{1,4}|\d)\.?$/.test(l.t))) { ended = true; break; }
+    if (short && (RX.known.test(l.t) || RX.ref.test(l.t) || RX.num.test(l.t) || alone && /^(?:[IVX]{1,4}|\d)\.?$/.test(l.t))) { ended = /introduction|giriş/i.test(l.t) ? 'intro' : true; break; }
     const caps = /\p{Lu}{3}/u.test(l.t) && !/\p{Ll}/u.test(l.t);
     if (short && alone && (l.head || caps) && l.t.length > 3) {
       if (paras.some(good)) { ended = true; break; }
@@ -278,7 +306,7 @@ function opening(lines, from, { size, font, fp, used, authors }) {
   const rest = paras.filter(p => p.n >= 60), at = p => rest.findIndex(q => q.idx[0] === p.idx[0]), total = rest.filter(p => p.idx[0] >= c[0].idx[0]).reduce((n, p) => n + p.n, 0);
   let take = null;
   for (let k = 0; k < c.length && !take; k++) { const nx = rest[at(c[k]) + 1]; if (nx && differs(c[k], nx)) take = c.slice(0, k + 1); }
-  if (!take || take.reduce((n, p) => n + p.n, 0) > 3000) { if (total > 3000) return null; take = c; }
+  if (!take || take.reduce((n, p) => n + p.n, 0) > 3000) { const other = c.every(p => feat(p.idx.map(k => lines[k])).f < .2); if (total > (ended === 'intro' || other ? 3000 : 1800)) return null; take = c; } // Introduction ya da Keywords'ün hemen önündeki yazı uzun da olsa özettir
   while (take.length > 1 && take.reduce((n, p) => n + p.n, 0) > 3000) take.pop();
   if (take[0].n > 3000) return null;
   return { text: take.map(p => p.text).join(' '), idx: take.flatMap(p => p.idx) };
@@ -289,7 +317,7 @@ function parse(lines, isPdf) {
   lines.forEach(l => l.t = l.t.replace(/^(\d+(?:\.\d+)*)\s*\|\s*(?=\p{L})/u, '$1 '));
   let fp = 0, cover = null;
   if (isPdf) {
-    lines = lines.filter(l => !STAMP.test(l.t) && !/^[_\s]{6,}$/.test(l.t));
+    lines = lines.filter(l => !STAMP.test(l.t) && !/^[_\s]{6,}$/.test(l.t)); steady(lines);
     const hs = {}; lines.forEach(l => { const k = Math.round(l.h * 2) / 2; hs[k] = (hs[k] || 0) + l.t.length; });
     cover = skipCovers(lines, +Object.entries(hs).sort((a, b) => b[1] - a[1])[0]?.[0] || 10); const p0 = lines[0]?.p ?? 0; fp = cover.fp; if (fp > p0) lines = lines.filter(l => l.p >= fp); else cover = null;
     lines = dropContents(lines, fp);
@@ -310,7 +338,7 @@ function parse(lines, isPdf) {
     }
     const short = l.t.length < 95 && !/[,;]$/.test(l.t);
     l.head = short && (RX.known.test(l.t) || RX.ref.test(l.t) || RX.app.test(l.t) && l.t.length < 70 ||
-      (isPdf ? (RX.num.test(l.t) && (l.h > size * 1.04 || l.font !== font || l.gap && /\p{Lu}{4}/u.test(l.t) && !/\p{Ll}/u.test(l.t))) || (l.h > size * 1.12 && /^\P{Ll}/u.test(l.t) && /\p{L}{3}/u.test(l.t))
+      (isPdf ? (RX.num.test(l.t) && (l.h > size * 1.04 || l.font !== font || l.gap && (/\p{Lu}{4}/u.test(l.t) && !/\p{Ll}/u.test(l.t) || l.t.length < 70 && lines[i + 1]?.p === l.p && lines[i + 1].y - l.y > Math.max(l.h, lines[i + 1].h) * 1.75))) || (l.h > size * 1.12 && /^\P{Ll}/u.test(l.t) && /\p{L}{3}/u.test(l.t))
              : l.gap && (RX.num.test(l.t) || (l.t.length < 70 && !/[.!?:]$/.test(l.t) && (!lines[i + 1] || lines[i + 1].gap)))));
     l.small = l.h < size * .88;
   });
@@ -340,7 +368,7 @@ function parse(lines, isPdf) {
 
   if (cover?.title.length > 5) { // kapaktaki başlık, ilk sayfada yeri bulunursa ya da JSTOR künyesinden geliyorsa güvenilirdir
     const c = bag(cover.title), at = lines.slice(0, 60).map((l, i) => { const b = bag(l.t); return l.p === fp && b.size && share(b, c) >= .6 && (b.size > 1 || c.size < 4) ? i : -1; }).filter(i => i >= 0);
-    let e = at[0] ?? -1; for (const i of at.slice(1)) if (i - e <= 2) e = i; const found = at.length && share(c, bag(lines.slice(at[0], e + 1).map(l => l.t).join(' '))) >= .5;
+    let e = at[0] ?? -1; for (const i of at.slice(1)) if (i - e <= 2 && share(c, bag(lines.slice(at[0], e + 1).map(l => l.t).join(' '))) < .9) e = i; const found = at.length && share(c, bag(lines.slice(at[0], e + 1).map(l => l.t).join(' '))) >= .5;
     while (found && lines[e + 1] && Math.abs(lines[e + 1].h - lines[e].h) < lines[e].h * .07 && share(bag(lines[e + 1].t), c) >= .6) e++; // başlığın tek kelimelik son satırı
     if (found) titleEnd = e; if (cover.sure || found && share(bag(title), c) < .6) { title = cover.title; if (!found) titleEnd = cover.sure && !(lines[titleEnd]?.h > size * 1.15) ? -1 : Math.max(-1, Math.min(titleEnd, 12)); }
   } else if (isPdf && !cover) { // künye makalenin kendi ilk sayfasındaysa
@@ -374,13 +402,15 @@ function parse(lines, isPdf) {
     } else if (RX.abs.test(t) && !(isPdf && /^summary/i.test(t) && lines[i].p > fp + 1) && label(lines[i], RX.abs) && (t.length > 40 || t.replace(RX.abs, '') === '' || lines[i].head)) {
       const rest = t.replace(RX.abs, ''), idx = rest ? [i] : []; used.add(i); let j = i + 1, n = rest.length;
       const base = lines[j]?.h || size, close = k => { for (let q = k; q < Math.min(scan, k + 30); q++) { if (lines[q].note) continue; if (RX.kw.test(lines[q].t) || lines[q].head && /introduction|giriş/i.test(lines[q].t)) return true; if (lines[q].head) return false; } return false; };
+      // aralıklı paragraflardan oluşan etiketli özet: sıradaki başlığa dek yazı aynı biçimdeyse ve toplamı kısaysa devam et
+      const whole = (k, sum) => { const h = lines[k].h, f = lines[k].font; let same = 0, all = 0; for (let q = k; q < scan; q++) { const x = lines[q]; if (x.note) continue; if (x.head) return RX.num.test(x.t) || RX.known.test(x.t) ? same > all * .8 : false; if (Math.abs(x.h - h) > h * .05 || (sum += x.t.length) > 3300) return false; all++; if (x.font === f) same++; } return false; };
       let prev = null;
       for (; j < scan && n < 4500; j++) {
         const l = lines[j]; if (l.note) continue; // dipnot: özet sonraki sayfada sürebilir
         if (prev && prev.p !== l.p && n > 300 && /[.!?]["'”)]?$/.test(prev.t) && !close(j)) break;
         if (RX.kw.test(l.t) || /^(categories and subject|general terms|ccs concepts|acm reference|jel (codes?|class))/i.test(l.t) || (RX.abs.test(l.t) && l.t.length < 12) || (l.head && n > 80) || RX.known.test(l.t) && n > 150) break;
         if (isPdf && n > 200 && Math.abs(l.h - base) > base * .07 && /[.!?]$/.test(prev?.t || '')) break;
-        if (n > 400 && l.gap && /[.!?]$/.test(prev?.t || '')) break;
+        if (n > 400 && l.gap && /[.!?]$/.test(prev?.t || '') && !whole(j, n)) break;
         idx.push(j); prev = l; used.add(j); n += l.t.length;
       }
       const text = join(idx.map(k => k === i ? { ...lines[k], t: rest } : lines[k])).text;
@@ -394,7 +424,7 @@ function parse(lines, isPdf) {
     if (o) { guessed = true; absts.push({ text: o.text, lang: detectLang(o.text) }); o.idx.forEach(k => used.add(k)); lastFront = Math.max(lastFront, o.idx[o.idx.length - 1]); }
   }
   if (!absts.length && isPdf) { // etiketsiz özet: başlıkla anahtar kelimeler/giriş arasındaki en uzun aynı puntolu blok
-    let end = lines.findIndex((l, i) => i > titleEnd && (RX.kw.test(l.t) || l.head && RX.known.test(l.t))); if (end < 0 || end > 120 || lines[end].p > fp + 2) end = 0;
+    let end = lines.findIndex((l, i) => i > titleEnd && (RX.kw.test(l.t) || l.head && /introduction|giriş/i.test(l.t))); if (end < 0 || end > 120 || lines[end].p > fp + 2) end = 0;
     let best = [], run = [];
     for (let i = titleEnd + 1; i < end; i++) { run = run.length && Math.abs(lines[i].h - lines[run[run.length - 1]].h) < .3 && !lines[i].head ? [...run, i] : [i]; if (run.length > best.length) best = run; }
     const text = join(best.map(k => lines[k])).text;
@@ -615,6 +645,6 @@ function autoGroups(ms) {
   if (left.size) out.push({ id: 'g:', name: out.length ? 'Other papers' : 'All papers', ids: [...left] });
   return out;
 }
-const Core = { detectLang, tokens, sentences, pdfLines, textLines, parse, autoKeywords, findTerm, findUse, link, relate, extraKeywords, rateKeywords, scoreTerms, autoGroups, roleOf };
+const Core = { detectLang, tokens, sentences, widen, spills, pdfLines, textLines, parse, autoKeywords, findTerm, findUse, link, relate, extraKeywords, rateKeywords, scoreTerms, autoGroups, roleOf };
 if (typeof module !== 'undefined') module.exports = Core; else self.Core = Core;
 }
