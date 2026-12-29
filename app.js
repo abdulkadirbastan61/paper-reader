@@ -10,7 +10,7 @@ const GR = { omurga: 'Core term: used throughout the paper', yerel: 'Concentrate
 let P = new Map(), texts = new Map(), set = { cats: [], ints: [] };       // kitaplık
 let base = null, db = null, sample = null, dbState = 'wait';               // yetenekler
 let cur = null, doc = null, parts = [], rel = new Map(), rate = null;     // açık makale
-let work = null, ver = 0, lastDraw = 0; let view = 'read', sel = null, shelfN = 20; const fresh = new Set(), gone = new Set(), open = new Set(JSON.parse(LS.get('mo-open') || '[]')), more = new Map(), snaps = new Map();   // yükleme ve liste durumu
+let work = null, ver = 0, lastDraw = 0; let view = 'read', sel = null, shelfN = 20; let inF = LS.get('mo-in') || ''; const fresh = new Set(), gone = new Set(), more = new Map(), snaps = new Map();   // yükleme ve liste durumu
 let ui = { tab: 'abs', mode: 'link', i: -1, kw: '' }, busy = null, amt = +LS.get('mo-amt') || 30;
 let fs = +LS.get('mo-fs') || 1;
 const pdfs = new Map();
@@ -140,7 +140,7 @@ async function run() {
       const r = pdf ? await readPdf(f, () => {}) : { doc: C.parse(C.textLines(await f.text()), false) };
       if (!r.doc.sents.length) throw new Error('no text found');
       const o = await register(r.doc, { src, ...(r.pages ? { pages: r.pages } : {}) }, P.get(known)); const upd = known && known !== o.id || known === o.id && !o.dup; srcs.set(src, o.id);
-      if (r.keep) await keepPdf(o.id, r.keep);
+      w.last = o.id; if (r.keep) await keepPdf(o.id, r.keep);
       if (o.dup) w.dup++; else if (upd) w.upd++; else w.added++;
       if (upd && cur?.id === known) await openPaper(o.id, true);
       if (!cur || cur.demo) { await openPaper(o.id, true); if (w.total > 1) $('app').classList.add('open'); }
@@ -148,7 +148,7 @@ async function run() {
     if (performance.now() - lastDraw > (P.size > 200 ? 5000 : 1500)) drawLib();
     await wait(0);
   }
-  work = null; status(failed); drawJobs(w); if (w.total === 1 && cur && !cur.demo) reveal(cur); drawLib(); if (!w.bad.length && w.total === 1) { $('jobs').replaceChildren(); $('app').classList.remove('open'); }
+  work = null; status(failed); drawJobs(w); if (w.total === 1 && P.has(w.last)) reveal(P.get(w.last)); drawLib(); if (!w.bad.length && w.total === 1) { $('jobs').replaceChildren(); $('app').classList.remove('open'); }
 }
 function drawJobs(end) {
   const w = end || work, J = $('jobs');
@@ -210,32 +210,30 @@ function drawLib() {
   ms.sort({ fit: (a, b) => F.get(b.id).s - F.get(a.id).s || b.at - a.at, new: (a, b) => b.at - a.at, title: (a, b) => a.title.localeCompare(b.title, 'en'), st: (a, b) => o[a.st] - o[b.st] || b.at - a.at }[$('sort').value]);
   const kb = [...P.values()].reduce((n, m) => n + (m.kb || 200), 0) / 1024; $('count').textContent = P.size ? `${P.size} ${P.size === 1 ? 'paper' : 'papers'}, ${[...P.values()].filter(m => m.st === 'done').length} read` + (kb > 60 && !self.STANDALONE ? `, storage ${Math.round(kb)} of 100 MB` : '') : '';
   if (!P.size) { L.replaceChildren(h('p', {}, dbState === 'wait' ? 'Opening your library.' : 'Your library is empty. A sample text is open. It closes when you add your first paper.')); return; }
-  if (!ms.length) { shown = []; L.replaceChildren(h('p', {}, 'No papers match this search.')); return; }
-  const G = groups(ms, q || fl), seen = new Set();
-  L.replaceChildren(...G.map(g => {
-    const lock = !!q || G.length === 1, on = lock || open.has(g.id), n = more.get(g.id) || 300; if (on) g.ms.forEach(m => seen.add(m.id));
-    const hd = h('button', { className: 'g', onclick: () => fold(g.id) }, h('i', { className: 'fo' }, g.c != null ? dot(g) : ''), h('b', {}, g.name), h('span', {}, String(g.ms.length))); hd.setAttribute('aria-expanded', on); hd.disabled = lock; hd.dataset.id = g.id;
-    const box = h('div', { className: 'fold' + (on ? ' on' : '') + (!on && view === 'read' && g.ms.some(m => m.id === cur?.id) ? ' has' : '') }, h('h2', {}, hd));
-    if (!on) return box;
-    if (!g.ms.length) { box.append(h('p', { className: 'none' }, 'Empty. Open a paper and choose this topic in “Add to a topic”.')); return box; }
-    box.append(h('button', { className: 'gw dl', ariaLabel: `Download ${g.name} as Word`, onclick: () => topicWord(g.id, g.name, $('tSay'), g.ms) }, 'Download folder as Word'), ...g.ms.slice(0, n).map(m => {
-      const f = F.get(m.id), b = h('button', { className: 'p', onclick: () => { if (sel) { sel.has(m.id) ? sel.delete(m.id) : sel.add(m.id); drawLib(); return; } setView('read'); openPaper(m.id); $('app').classList.remove('open'); } }, sel ? (sel.has(m.id) ? '☑ ' : '☐ ') : '', m.title,
-        h('small', {}, [ST[m.st], marksOf(m).length ? `${marksOf(m).length} ${marksOf(m).length === 1 ? 'part' : 'parts'} of mine` : '', set.ints.length ? `interest ${f.hit.length}/${set.ints.length}` : ''].filter(Boolean).join(' · ')));
-      if (sel) b.setAttribute('aria-pressed', sel.has(m.id)); if (cur?.id === m.id && !sel && view === 'read') b.setAttribute('aria-current', 'true');
-      if (sel) return b;
-      if (askDel === m.id) return h('div', { className: 'pi' }, b, delAsk([m], () => { askDel = ''; drawLib(); }));
-      return h('div', { className: 'pi' }, b, h('button', { className: 'x', ariaLabel: 'Delete ' + m.title, title: 'Delete paper', onclick: () => { askDel = m.id; drawLib(); $('delYes')?.focus(); } }, '×'));
-    }), g.ms.length > n ? h('button', { className: 'p', onclick: () => { more.set(g.id, n + 300); drawLib(); } }, `Show ${Math.min(300, g.ms.length - n)} more`) : ''); return box;
-  }));
+  const seen = new Set(), icon = g => h('i', { className: 'fo' }, g.c != null ? dot(g) : ''), size = g => h('span', {}, String(g.ms.length));
+  const papers = g => { g.ms.forEach(m => seen.add(m.id)); const n = more.get(g.id) || 300; return [g.ms.length ? h('button', { className: 'gw dl', ariaLabel: `Download ${g.name} as Word`, onclick: () => topicWord(g.id, g.name, $('tSay'), g.ms) }, 'Download folder as Word') : '', ...g.ms.slice(0, n).map(m => {
+    const f = F.get(m.id), b = h('button', { className: 'p', onclick: () => { if (sel) { sel.has(m.id) ? sel.delete(m.id) : sel.add(m.id); drawLib(); return; } setView('read'); openPaper(m.id); $('app').classList.remove('open'); } }, sel ? (sel.has(m.id) ? '☑ ' : '☐ ') : '', m.title,
+      h('small', {}, [ST[m.st], marksOf(m).length ? `${marksOf(m).length} ${marksOf(m).length === 1 ? 'part' : 'parts'} of mine` : '', set.ints.length ? `interest ${f.hit.length}/${set.ints.length}` : ''].filter(Boolean).join(' · ')));
+    if (sel) b.setAttribute('aria-pressed', sel.has(m.id)); if (cur?.id === m.id && !sel && view === 'read') b.setAttribute('aria-current', 'true');
+    if (sel) return b;
+    if (askDel === m.id) return h('div', { className: 'pi' }, b, delAsk([m], () => { askDel = ''; drawLib(); }));
+    return h('div', { className: 'pi' }, b, h('button', { className: 'x', ariaLabel: 'Delete ' + m.title, title: 'Delete paper', onclick: () => { askDel = m.id; drawLib(); $('delYes')?.focus(); } }, '×'));
+  }), g.ms.length > n ? h('button', { className: 'p', onclick: () => { more.set(g.id, n + 300); drawLib(); } }, `Show ${Math.min(300, g.ms.length - n)} more`) : '']; };
+  const here = !q && set.cats.length && inF && ([...P.values()].some(m => !catsOf(m).length) || inF !== '-') && (groups(ms).find(g => g.id === inF) || inF === '-' && { id: '-', name: 'No topic yet', ms: [] });
+  if (here) // klasörün içi: yalnızca onun makaleleri
+    L.replaceChildren(h('div', { className: 'fold in' }, h('div', { className: 'hd' }, h('button', { id: 'back', onclick: () => goIn('') }, 'All folders'), h('h2', {}, icon(here), h('b', {}, here.name), size(here))), ...papers(here), here.ms.length ? '' : h('p', { className: 'none' }, fl ? 'No papers here with this status.' : 'This folder is empty. Open a paper and choose this topic in “Add to a topic”.')));
+  else if (!ms.length) L.replaceChildren(h('p', {}, 'No papers match this search.'));
+  else if (q || !set.cats.length) // arama sonuçları klasör adlarıyla; hiç konu yoksa düz liste
+    L.replaceChildren(...groups(ms, true).map(g => h('div', { className: 'fold' }, h('h2', {}, icon(g), h('b', {}, g.name), size(g)), ...papers(g))));
+  else L.replaceChildren(...groups(ms, fl).map(g => { const b = h('button', { className: 'g' + (view === 'read' && g.ms.some(m => m.id === cur?.id) ? ' has' : ''), onclick: () => goIn(g.id) }, icon(g), h('b', {}, g.name), size(g)); b.dataset.id = g.id; return b; }));
   shown = [...seen]; if (sel) drawSel();
 }
-const keepOpen = () => LS.set('mo-open', JSON.stringify([...open]));
-function fold(id) { // klasörü aç/kapa; açılan klasörün makaleleri görünür olsun
-  open.has(id) ? open.delete(id) : open.add(id); keepOpen(); drawLib();
-  const b = [...document.querySelectorAll('#list .g')].find(x => x.dataset.id === id); if (!b) return; b.focus({ preventScroll: true });
-  const box = b.closest('.fold'), v = $('lib').getBoundingClientRect(), e = box.getBoundingClientRect(); if (open.has(id) ? e.bottom > v.bottom : e.top < v.top) box.scrollIntoView({ block: 'start' });
+function goIn(id) { // klasöre gir; '' klasör listesine döner
+  const was = inF; inF = id; LS.set('mo-in', id || null); askDel = ''; drawLib();
+  const e = id ? $('back') : [...document.querySelectorAll('#list .g')].find(x => x.dataset.id === was); e?.focus({ preventScroll: true });
+  const A = $('lib'), v = A.getBoundingClientRect(), l = $('list').getBoundingClientRect(); if (id ? l.bottom > v.bottom || l.top < v.top : l.top < v.top) $('list').scrollIntoView({ block: 'start' });
 }
-function reveal(m) { const c = catsOf(m); (c.length ? c : [{ id: '-' }]).forEach(x => open.add(x.id)); keepOpen(); } // makalenin durduğu klasörü aç
+const reveal = m => { const c = catsOf(m); inF = c.length ? c[0].id : '-'; LS.set('mo-in', inF); }; // makalenin durduğu klasöre geç
 
 // ---------- makale açma
 async function getText(m) {

@@ -32,11 +32,10 @@ input,select{min-height:42px}
 #lib .p{display:block;width:100%;text-align:left;border:0;padding:8px 10px;margin:0 0 2px;line-height:1.35}
 #lib .p:hover{background:#ffffff1c}#lib .p[aria-current=true]{background:var(--btn);color:var(--btnk)}
 #lib .p small{display:block;font-size:13px;opacity:.78;margin-top:2px}
-#lib .g{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;border:0;padding:6px 8px;font-weight:600;text-align:left;line-height:1.25}#lib .g:disabled{opacity:1}#lib .g span{margin-left:auto;padding-left:6px}
-#lib .g:not(:disabled)::after{content:"";flex:none;width:7px;height:7px;margin:0 4px 0 2px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);opacity:.75}#lib .g[aria-expanded=true]:not(:disabled)::after{transform:translateY(-2px) rotate(45deg)}
+#lib .g{display:flex;align-items:center;gap:9px;width:100%;min-height:48px;border:0;padding:6px 8px;font-weight:600;text-align:left;line-height:1.25;border-radius:8px}#lib .g:hover{background:#ffffff1c}#lib .g.has{background:#ffffff24}#lib .g span,#lib .fold h2 span{margin-left:auto;padding-left:6px;opacity:.8;font-weight:400}
+#lib .g::after,#back::before{content:"";flex:none;width:8px;height:8px;margin:0 4px 0 0;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);opacity:.75}#lib #back{display:flex;align-items:center;gap:6px;min-height:44px;border:0;padding:6px 8px;font-weight:600}#back::before{transform:rotate(135deg);margin-left:2px}
 .fo{flex:none;position:relative;width:24px;height:19px;background:var(--btn);clip-path:polygon(0 8%,5% 0,38% 0,46% 15%,95% 15%,100% 23%,100% 94%,95% 100%,5% 100%,0 94%)}.fo .dot{position:absolute;right:4px;bottom:3px;width:9px;height:9px;margin:0;box-shadow:none}
-#list{display:grid;gap:4px}.fold{border-radius:8px}.fold:not(.on):hover{background:#ffffff1c}.fold.has{background:#ffffff24}.fold.on{padding-bottom:6px}
-#lib .fold h2{position:sticky;top:0;z-index:1;margin:0;background:var(--lib)}.fold.on .p{padding-left:14px}.none{margin:2px 14px 8px;font-size:14px;opacity:.8}
+#list{display:grid;gap:4px}#lib .fold h2{margin:0;padding:8px;align-items:center;justify-content:flex-start;gap:9px;line-height:1.25}.fold.in{padding-bottom:12px}.fold.in .hd{position:sticky;top:0;z-index:1;background:var(--lib);padding-bottom:4px;margin-bottom:4px}#lib .fold.in h2{font-size:16px}.none{margin:2px 8px 8px;font-size:14px;opacity:.8}
 #count{font-size:14px;opacity:.8}#jobs progress{width:100%;accent-color:var(--btn)}#jobs .fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.75}#jobs .err{color:#ff9db6;overflow-wrap:anywhere}
 #jobs:empty{display:none}#jobs{font-size:14px}#jobs p{margin:2px 0}
 #work{position:relative;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:clamp(220px,var(--wa,36%),calc(100% - 300px)) minmax(0,1fr);min-height:0}
@@ -102,7 +101,7 @@ dialog::backdrop{background:#0f0e13b0}dialog h2{margin:0 0 12px;font-size:22px}d
 @media(max-width:760px){#shelf article{grid-template-columns:minmax(0,1fr)}}
 #keepPart{display:block}#lib input::placeholder{color:#ffffffb8;opacity:1}#bar button{padding-inline:7px}#bar{column-gap:5px}#bar #amt{padding-inline:2px}#bar .seg{flex:none}#time{font-size:13px}
 :root:not(.candl) .dl{display:none!important}#out{margin:0 0 12px}#shelf .info .row{margin-top:10px}
-#lib .gw{font-size:13px;min-height:32px;padding:2px 10px;margin:0 0 6px 14px}#tSay{font-size:14px}#tSay:empty{display:none}
+#lib .gw{font-size:13px;min-height:32px;padding:2px 10px;margin:0 0 6px 8px}#tSay{font-size:14px}#tSay:empty{display:none}
 #lib .row #selBtn{flex:1}.chk{display:flex!important;gap:10px;align-items:center}.chk input{width:22px;height:22px;flex:none}#bkSay{font-weight:600;overflow-wrap:anywhere}
 select{-webkit-appearance:none;appearance:none;padding-right:28px!important;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(-45deg,transparent 50%,currentColor 50%)!important;background-size:5px 5px!important;background-position:right 15px center,right 10px center!important;background-repeat:no-repeat!important;text-overflow:ellipsis}
 @media(min-width:1081px) and (max-width:1240px){#time{display:none}#bar{column-gap:3px;padding-inline:8px 20px}#bar button{padding-inline:5px}}
